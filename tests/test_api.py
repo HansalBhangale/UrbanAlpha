@@ -1,0 +1,242 @@
+import json
+import math
+import pytest
+from fastapi.testclient import TestClient
+
+from src.api.main import app
+
+
+@pytest.fixture(scope="module")
+def client():
+    with TestClient(app) as c:
+        yield c
+
+
+def parse_strict_json(response):
+    """Fail immediately if any NaN, Infinity, or -Infinity leaks into JSON."""
+    def _reject_non_finite(val):
+        raise ValueError(f"Non-finite JSON constant detected: {val}")
+
+    return json.loads(response.text, parse_constant=_reject_non_finite)
+
+
+def test_health_all_artifacts_loaded(client):
+    r = client.get("/health")
+    assert r.status_code == 200
+    data = parse_strict_json(r)
+    assert data["status"] == "ok"
+    assert data["version"] == "2.2.0"
+    assert data["hex_count"] == 209
+    assert all(data["artifacts"].values()), f"Missing artifacts: {data['artifacts']}"
+
+
+def test_boom_screener_default_investable_alpha(client):
+    r = client.get("/api/v1/screener/boom?segment=LIQUID&limit=15")
+    assert r.status_code == 200
+    data = parse_strict_json(r)
+
+    assert data["segment"] == "LIQUID"
+    assert data["rank_by"] == "investable_alpha"
+    assert data["exclude_high_flood"] is True
+    assert data["exclude_overpriced"] is True
+    opps = data["opportunities"]
+    assert len(opps) > 0
+
+    scores = []
+    for row in opps:
+        assert row["market_segment"] == "LIQUID"
+        assert row["obs_price_sqft"] is not None
+        assert row["flood_risk_flag"] != "HIGH_FLOOD"
+        assert row["total_implied_upside_3y_pct"] > 0.0, (
+            f"Overpriced hex leaked into default screener: {row['locality_label']} "
+            f"({row['total_implied_upside_3y_pct']}%)"
+        )
+        assert "investable_alpha_score" in row and row["investable_alpha_score"] is not None
+        # Verify internal price-band ordering (q10 <= q50 <= q90)
+        assert row["fair_q10_sqft"] <= row["fair_q50_sqft"] <= row["fair_q90_sqft"]
+        scores.append(row["investable_alpha_score"])
+
+    assert scores == sorted(scores, reverse=True), "Results are not sorted descending by investable_alpha_score"
+
+
+def test_boom_screener_frontier_and_structural_mode(client):
+    r_fr = client.get("/api/v1/screener/boom?segment=FRONTIER&rank_by=structural_boom&limit=10")
+    assert r_fr.status_code == 200
+    data = parse_strict_json(r_fr)
+    opps = data["opportunities"]
+    assert len(opps) == 10
+    for row in opps:
+        assert row["market_segment"] == "FRONTIER"
+        assert row["obs_price_sqft"] is None
+        assert row["flood_risk_flag"] != "HIGH_FLOOD"
+
+    scores = [row["next_boom_v2_score"] for row in opps]
+    assert scores == sorted(scores, reverse=True)
+
+
+def test_top_value_screener(client):
+    r = client.get("/api/v1/screener/top?limit=10")
+    assert r.status_code == 200
+    data = parse_strict_json(r)
+    assert len(data["opportunities"]) == 10
+    for row in data["opportunities"]:
+        assert row["obs_price_sqft"] is not None
+        assert row["flood_risk_flag"] != "HIGH_FLOOD"
+
+
+def test_hexes_filtering_and_bad_sort(client):
+    r_ok = client.get("/api/v1/hexes?corridor=thane&max_flood_risk=0.25&limit=50")
+    assert r_ok.status_code == 200
+    data = parse_strict_json(r_ok)
+    assert data["count"] > 0
+    for item in data["items"]:
+        assert item["corridor"] == "thane"
+        assert item["flood_risk_index"] <= 0.25
+
+    r_bad = client.get("/api/v1/hexes?sort_by=nonexistent_column")
+    assert r_bad.status_code == 400
+
+
+def test_corridors_summary_all_seven(client):
+    r = client.get("/api/v1/corridors/summary")
+    assert r.status_code == 200
+    data = parse_strict_json(r)
+    corridors = {c["corridor"] for c in data["corridors"]}
+    expected = {
+        "thane", "navi_mumbai", "panvel", "kalyan_dombivli",
+        "mira_bhayandar", "vasai_virar", "bhiwandi",
+    }
+    assert corridors == expected
+
+
+def test_infrastructure_milestones(client):
+    r = client.get("/api/v1/infrastructure")
+    assert r.status_code == 200
+    data = parse_strict_json(r)
+    assert data["project_count"] == 14
+    assert data["milestone_count"] == 61
+    pids = {m["project_id"] for m in data["milestones"]}
+    for new_proj in ("AIROLI_KATAI_FWY", "THANE_BORIVALI_TUNNEL", "KHARGHAR_TURBHE_LINK", "ULWE_COASTAL_ROAD"):
+        assert new_proj in pids
+
+
+def test_geojson_209_valid_polygons(client):
+    r = client.get("/api/v1/hexes/geojson")
+    assert r.status_code == 200
+    fc = parse_strict_json(r)
+    assert fc["type"] == "FeatureCollection"
+    assert len(fc["features"]) == 209
+
+    sample = fc["features"][0]
+    assert sample["geometry"]["type"] in ("Polygon", "MultiPolygon")
+    assert "h3_id" in sample["properties"]
+    assert "fair_q50_sqft" in sample["properties"]
+    assert "ooh_rerating_3y_pct" in sample["properties"]
+
+
+def test_hex_dossier_200_and_404(client):
+    top_hex = client.get("/api/v1/screener/boom?limit=1").json()["opportunities"][0]["h3_id"]
+
+    r = client.get(f"/api/v1/hex/{top_hex}")
+    assert r.status_code == 200
+    data = parse_strict_json(r)
+    assert data["h3_id"] == top_hex
+    assert data["summary"]["fair_q50_sqft"] > 0
+    assert len(data["gatv2_spatial_spillovers"]) == 3
+    assert all(nb["attention_weight"] > 0 for nb in data["gatv2_spatial_spillovers"])
+    assert len(data["quarterly_history"]) == 32
+
+    r_404 = client.get("/api/v1/hex/not_a_real_h3_cell")
+    assert r_404.status_code == 404
+
+
+def test_benchmarks_and_zero_bounce_guardrail(client):
+    r = client.get("/api/v1/benchmarks")
+    assert r.status_code == 200
+    data = parse_strict_json(r)
+    for key in (
+        "phase2_tabular_avm",
+        "phase4_gatv2_head_to_head",
+        "phase5_causal_uplift",
+        "boom_stage1_physical_oos",
+        "boom_v2_mitigated_4y_backtest",
+    ):
+        assert len(data[key]) > 0, f"Empty benchmark table: {key}"
+
+    # Verify strict zero-bounce guardrail is preserved in saved Boom v2.2 backtest
+    strict_exact = [
+        row for row in data["boom_v2_mitigated_4y_backtest"]
+        if row["mode"] == "STRICT_ZERO_2026_OSM_OSRM" and "exact_both" in row["subset"]
+    ]
+    assert len(strict_exact) == 1
+    assert abs(strict_exact[0]["bounce_corr_neg_logp22"]) < 0.15
+    assert strict_exact[0]["partial_rho_logp22"] > 0.25
+
+
+def test_hex_dossier_contains_reconciled_explainability(client):
+    top_hex = client.get("/api/v1/screener/boom?limit=1").json()["opportunities"][0]["h3_id"]
+    r = client.get(f"/api/v1/hex/{top_hex}")
+    assert r.status_code == 200
+    data = parse_strict_json(r)
+
+    exp = data["explainability"]
+    assert exp is not None
+    wf = exp["shap_waterfall"]
+    recon = wf["base_mmr_sqft"] + sum(b["delta_sqft"] for b in wf["buckets"])
+    assert recon == wf["fair_q50_sqft"], f"SHAP waterfall {recon} != fair_q50 {wf['fair_q50_sqft']}"
+    assert len(wf["buckets"]) == 7
+
+    assert len(exp["physical_comps"]) == 3
+    for comp in exp["physical_comps"]:
+        assert comp["h3_id"] != top_hex
+        assert comp["obs_price_sqft"] > 0
+        assert 0.0 <= comp["similarity_pct"] <= 100.0
+
+    assert isinstance(exp["auto_thesis"], str) and len(exp["auto_thesis"]) > 40
+
+
+def test_stress_test_single_and_invalid_project(client):
+    top_hex = client.get("/api/v1/screener/boom?limit=1").json()["opportunities"][0]["h3_id"]
+    r = client.get(f"/api/v1/hex/{top_hex}/stress-test?delay_projects=METRO_L5_P1,THANE_BORIVALI_TUNNEL")
+    assert r.status_code == 200
+    data = parse_strict_json(r)
+    assert data["delayed_projects"] == ["METRO_L5_P1", "THANE_BORIVALI_TUNNEL"]
+    assert data["stressed"]["sched_commute_gain_min"] <= data["baseline"]["sched_commute_gain_min"]
+    assert data["stressed"]["proj_2029_sqft"] > 0
+
+    r_bad = client.get(f"/api/v1/hex/{top_hex}/stress-test?delay_projects=FAKE_PROJECT_99")
+    assert r_bad.status_code == 400
+
+
+def test_search_locality_and_corridor(client):
+    r = client.get("/api/v1/search?q=kharghar&limit=5")
+    assert r.status_code == 200
+    data = parse_strict_json(r)
+    assert data["count"] > 0
+    assert data["results"][0]["locality_label"].lower() == "kharghar"
+
+    r_corr = client.get("/api/v1/search?q=kalyan&limit=10")
+    assert r_corr.status_code == 200
+    assert parse_strict_json(r_corr)["count"] > 0
+
+
+def test_compare_side_by_side_and_validation(client):
+    opps = client.get("/api/v1/screener/boom?segment=LIQUID&limit=3").json()["opportunities"]
+    ids = ",".join(o["h3_id"] for o in opps)
+
+    r = client.get(f"/api/v1/compare?h3_ids={ids}")
+    assert r.status_code == 200
+    data = parse_strict_json(r)
+    assert data["count"] == 3
+    assert len(data["hexes"]) == 3
+    assert data["hexes"][0]["explainability"] is not None
+    assert data["winner_by_metric"]["highest_rerating_3y_pct"] in data["h3_ids"]
+
+    # Reject single hex (<2) and unknown hex IDs
+    assert client.get(f"/api/v1/compare?h3_ids={opps[0]['h3_id']}").status_code == 400
+    assert client.get(f"/api/v1/compare?h3_ids={opps[0]['h3_id']},invalid_hex_id").status_code == 404
+
+
+def test_health_includes_explainability_flag(client):
+    data = parse_strict_json(client.get("/health"))
+    assert data["artifacts"]["explainability"] is True
