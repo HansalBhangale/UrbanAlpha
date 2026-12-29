@@ -210,6 +210,69 @@ INFRA_PROJECTS = [
             ("Virar East", 19.4555, 72.8150),
         ],
     },
+    {
+        "project_id": "AIROLI_KATAI_FWY",
+        "project_name": "Airoli - Katai Naka Elevated Freeway & Parsik Tunnel",
+        "mode": "expressway",
+        "announced_q": "2017Q4",
+        "construction_start_q": "2019Q4",
+        "planned_open_q": "2027Q4",
+        "actual_open_q": None,
+        "speed_kmph": 65.0,
+        "hub_time_reduction_pct": 0.32,
+        "stations": [
+            ("Airoli Mulund Link", 19.1568, 72.9986),
+            ("Parsik Tunnel East (Mumbra)", 19.1665, 73.0355),
+            ("Shilphata / Mahape", 19.1560, 73.0580),
+            ("Katai Naka (Dombivli East)", 19.1745, 73.0910),
+        ],
+    },
+    {
+        "project_id": "THANE_BORIVALI_TUNNEL",
+        "project_name": "Thane - Borivali Twin Tunnel (SGNP Underground)",
+        "mode": "expressway",
+        "announced_q": "2022Q3",
+        "construction_start_q": "2024Q3",
+        "planned_open_q": "2028Q4",
+        "actual_open_q": None,
+        "speed_kmph": 70.0,
+        "hub_time_reduction_pct": 0.35,
+        "stations": [
+            ("Tikuji-ni-Wadi (Thane Portal)", 19.2395, 72.9610),
+            ("Magathane (Borivali East Portal)", 19.2225, 72.8665),
+        ],
+    },
+    {
+        "project_id": "KHARGHAR_TURBHE_LINK",
+        "project_name": "Kharghar - Turbhe Link Road (KTLR Tunnel)",
+        "mode": "expressway",
+        "announced_q": "2022Q2",
+        "construction_start_q": "2024Q4",
+        "planned_open_q": "2028Q4",
+        "actual_open_q": None,
+        "speed_kmph": 65.0,
+        "hub_time_reduction_pct": 0.28,
+        "stations": [
+            ("Turbhe / Juinagar Portal", 19.0705, 73.0185),
+            ("Kharghar Central Park Portal", 19.0620, 73.0663),
+        ],
+    },
+    {
+        "project_id": "ULWE_COASTAL_ROAD",
+        "project_name": "Ulwe Coastal Road (Atal Setu to NMIA Terminal)",
+        "mode": "expressway",
+        "announced_q": "2021Q4",
+        "construction_start_q": "2023Q3",
+        "planned_open_q": "2027Q2",
+        "actual_open_q": None,
+        "speed_kmph": 65.0,
+        "hub_time_reduction_pct": 0.26,
+        "stations": [
+            ("Atal Setu Ulwe Interchange", 18.9690, 73.0320),
+            ("Ulwe Sector 19 / Bamandongri", 18.9765, 73.0465),
+            ("NMIA Airport West Gate", 18.9902, 73.0695),
+        ],
+    },
 ]
 
 
@@ -275,7 +338,7 @@ def build_infra_artifacts(cfg: dict):
             st_h3 = h3.latlng_to_cell(lat, lon, res)
             event_rows.append({
                 "project_id": p["project_id"],
-                "project_name": p["name"],
+                "project_name": p.get("name") or p["project_name"],
                 "mode": p["mode"],
                 "station_order": idx,
                 "station_name": st_name,

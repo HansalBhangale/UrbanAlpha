@@ -201,11 +201,50 @@ def assemble_master_panel(cfg: dict) -> pd.DataFrame:
         .merge(market_df, on=["h3_id", "quarter"], how="left")
     )
 
+    # --- NEW BLOCK 1: Merge OSM amenities & OSRM real road travel times ---
+    osm_path = Path("data/processed/hex_osm_amenities.parquet")
+    if osm_path.exists():
+        panel = panel.merge(pd.read_parquet(osm_path), on="h3_id", how="left")
+        print(f"Merged OSM amenities: {osm_path}")
+
+    road_path = Path("data/processed/hex_road_commute.parquet")
+    if road_path.exists():
+        panel = panel.merge(pd.read_parquet(road_path), on="h3_id", how="left")
+        print(f"Merged OSRM real road travel times: {road_path}")
+    # --- END NEW BLOCK 1 ---
+
     panel["year"] = panel["quarter"].str[:4].astype(int)
     panel["q_num"] = panel["quarter"].str[-1].astype(int)
     panel["quarter_idx"] = quarter_to_int(panel["quarter"])
     panel = panel.sort_values(["h3_id", "quarter_idx"]).reset_index(drop=True)
     panel["has_sat_emb"] = panel["sat_emb_00"].notna()
+
+    # --- NEW BLOCK 2: k=1 H3 spatial ring context (strictly same-quarter t) ---
+    hex_ids = sorted(panel["h3_id"].unique().tolist())
+    hex_set = set(hex_ids)
+    h2i = {h: i for i, h in enumerate(hex_ids)}
+    W1 = np.zeros((len(hex_ids), len(hex_ids)), dtype=np.float64)
+    for i, h in enumerate(hex_ids):
+        nbs = [h2i[nb] for nb in (set(h3.grid_disk(h, 1)) - {h}) if nb in hex_set]
+        if nbs:
+            W1[i, nbs] = 1.0 / len(nbs)
+        else:
+            W1[i, i] = 1.0
+
+    nbr_src_cols = [
+        c for c in ["ndbi_mean", "viirs_rad_mean", "osm_livability_index", "road_avg_hub_min"]
+        if c in panel.columns
+    ]
+    for c in nbr_src_cols:
+        panel[f"nbr1_{c}"] = np.nan
+    for _, idx in panel.groupby("quarter").groups.items():
+        sub = panel.loc[idx].set_index("h3_id").reindex(hex_ids)
+        mat = sub[nbr_src_cols].fillna(sub[nbr_src_cols].median()).to_numpy(dtype=np.float64)
+        n1 = W1 @ mat
+        row_pos = panel.loc[idx, "h3_id"].map(h2i).to_numpy()
+        for k, c in enumerate(nbr_src_cols):
+            panel.loc[idx, f"nbr1_{c}"] = n1[row_pos, k]
+    # --- END NEW BLOCK 2 ---
 
     # Leak-free backward valuation & momentum features (with cliff-jump guard)
     panel["gross_rental_yield"] = (panel["rent_per_sqft"] * 12.0) / panel["price_per_sqft"]
@@ -219,8 +258,6 @@ def assemble_master_panel(cfg: dict) -> pd.DataFrame:
     raw_4q = grp["price_per_sqft"].pct_change(4)
     raw_rent_4q = grp["rent_per_sqft"].pct_change(4)
 
-    # Guard: if a hex just transitioned from macro_only -> first observed snapshot,
-    # replace the artificial first-observation jump with official macro YoY growth
     if "active_snapshot" in panel.columns and "official_yoy_lag1" in panel.columns:
         prev_snap_1 = grp["active_snapshot"].shift(1)
         prev_snap_4 = grp["active_snapshot"].shift(4)

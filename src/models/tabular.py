@@ -31,28 +31,39 @@ def load_config(path: str = "configs/config.yaml") -> dict:
     with open(path, "r") as f:
         return yaml.safe_load(f)
 
-
 def get_physical_feature_groups(panel: pd.DataFrame) -> dict[str, list[str]]:
     """
-    Strictly ZERO-PRICE physical feature groups (100% immune to cross-portal bounce).
+    Compact, orthogonal ZERO-PRICE physical feature groups (50 features incl. 6 Sat-PCA).
+    Replaces straight-line hub times with barrier-aware OSRM road times and keeps
+    composite OSM civic/commercial indices to prevent small-sample tree dilution.
     """
     geo_id = ["corridor", "lat", "lon"]
     demo_rera = [
-        "pop_density_per_km2", "elev_mean_m", "low_lying_frac", "water_extent_frac", "flood_risk_index",
+        "pop_density_per_km2", "elev_mean_m", "flood_risk_index",
         "cum_projects", "new_projects_launched", "launches_4q_rolling", "launch_velocity_yoy",
         "active_projects", "extension_rate", "promoter_hhi", "supply_pressure_index",
-        "unsold_inventory_ratio", "absorption_rate", "liquidity_risk_score",
-        "official_index_lag1", "official_yoy_lag1",
+        "liquidity_risk_score", "official_index_lag1", "official_yoy_lag1",
+        # Compact OSM civic & commercial ecosystem
+        "dist_nearest_mall_km", "dist_nearest_office_km",
+        "osm_civic_index", "osm_commercial_index", "osm_livability_index",
+        # k=1 spatial neighborhood context
+        "nbr1_ndbi_mean", "nbr1_viirs_rad_mean", "nbr1_osm_livability_index",
     ]
     infra = [
         "dist_nearest_open_infra_km", "dist_nearest_uc_infra_km",
         "infra_operational_score", "infra_pipeline_score",
         "avg_hub_commute_min", "commute_time_saved_min",
-        "tt_bkc_min", "tt_thane_wagle_min", "tt_airoli_it_min", "tt_belapur_cbd_min", "tt_nmia_ulwe_min",
+        # OSM suburban rail access
+        "dist_nearest_rail_km", "osm_rail_access_score",
+        # Barrier-aware OSRM road travel times & circuity
+        "road_tt_bkc_min", "road_tt_thane_wagle_min", "road_tt_airoli_min",
+        "road_tt_belapur_min", "road_tt_nmia_min",
+        "road_avg_hub_min", "road_min_job_hub_min", "road_circuity_ratio",
+        "nbr1_road_avg_hub_min",
     ]
     sat_summary = [
-        "cnn_pred_delta_ndbi", "cnn_pred_delta_ndvi", "cnn_pred_ndbi",
-        "ndbi_mean", "ndvi_mean", "valid_pixel_ratio",
+        "cnn_pred_delta_ndbi", "cnn_pred_ndbi",
+        "ndbi_mean", "ndvi_mean",
         "viirs_rad_mean", "viirs_rad_yoy_growth",
     ]
     sat_emb_raw = sorted([c for c in panel.columns if c.startswith("sat_emb_")])

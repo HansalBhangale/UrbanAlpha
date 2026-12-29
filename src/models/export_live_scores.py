@@ -32,50 +32,32 @@ from src.models.st_gnn import (
     prepare_spatiotemporal_features,
     train_single_gat_model,
 )
-
-
-def build_hex_locality_labels() -> dict[str, str]:
-    """Attach the dominant real MahaRERA locality/village label to each H3 hex."""
-    rera_csv = Path("data/raw/market/maharera_projects.csv")
-    if not rera_csv.exists():
-        return {}
-
-    rera = pd.read_csv(rera_csv, usecols=["h3_id", "locality_clean", "village_clean"])
-    loc = rera["locality_clean"].fillna("").str.strip()
-    bad = loc.str.lower().isin(["", "not available", "na", "none"])
-    loc = loc.where(~bad, rera["village_clean"].fillna("").str.strip())
-    rera["label"] = loc.str.title()
-    rera = rera[rera["label"].str.len() >= 3]
-
-    top = (
-        rera.groupby(["h3_id", "label"])
-        .size()
-        .reset_index(name="n")
-        .sort_values(["h3_id", "n"], ascending=[True, False])
-        .drop_duplicates("h3_id")
-    )
-    return top.set_index("h3_id")["label"].to_dict()
+from src.models.boom_engine_v2 import build_clean_hex_labels
 
 
 def assign_investment_tier(row: pd.Series) -> str:
     if pd.isna(row["obs_price_sqft"]):
         return "Unpriced Frontier Discovery"
     gap = float(row["value_gap_pct"])
-    risk_high = (float(row["flood_risk_index"]) > 0.45) or (float(row["liquidity_risk_score"]) > 0.45)
-    has_catalyst = (float(row["causal_commute_uplift_pct"]) >= 4.0) or (float(row["dist_nearest_uc_infra_km"]) <= 4.0)
+    rerate = float(row.get("ooh_rerating_3y_pct", 0.0) or 0.0)
+    risk_high = (float(row["flood_risk_index"]) >= 0.50) or (float(row["liquidity_risk_score"]) >= 0.50)
+    has_catalyst = (rerate >= 12.0) or (float(row.get("sched_commute_gain_min", 0.0) or 0.0) >= 5.0)
 
-    if gap >= 8.0 and not risk_high and has_catalyst:
-        return "High-Conviction Value + Catalyst"
-    if gap >= 8.0 and not risk_high:
+    if risk_high:
+        return "High-Risk Caution (Flood / Delay)"
+    if (gap >= 5.0 and has_catalyst) or (gap >= -3.0 and rerate >= 18.0):
+        return "High-Conviction Boom + Value"
+    if gap >= 8.0:
         return "Undervalued Fundamental"
-    if gap <= -10.0 or (gap < 0.0 and risk_high):
-        return "Rich / Risk Caution"
+    if gap <= -10.0 and rerate < 10.0:
+        return "Rich / Overpriced"
     return "Fairly Valued / Hold"
 
 
 def export_live_e3(args):
     cfg = load_config()
     device = torch.device("cuda" if torch.cuda.is_available() and not args.cpu else "cpu")
+    hex_gdf = gpd.read_parquet(cfg["paths"]["hexes_parquet"])
     panel, avm_df = build_avm_dataset(cfg)
     groups = get_physical_feature_groups(panel)
     pure_base = groups["demo_rera"] + groups["infra"] + groups["sat_summary"]
@@ -88,10 +70,9 @@ def export_live_e3(args):
     live_q = "2026Q3"
     live_qi = q2i[live_q]
 
-    print(f"=== URBAN ALPHA Phase 6: LIVE 209-HEX E3 ENSEMBLE EXPORT ({live_q}, device={device}) ===")
+    print(f"=== URBAN ALPHA Phase 6: UNIFIED 209-HEX LIVE EXPORT ({live_q}, device={device}) ===")
     adj_mask, edge_feat = build_dynamic_graph_tensors(cfg, hex_ids, quarters)
 
-    # Zero-price physical feature tensor (no price targets used in scaler/PCA)
     all_obs_quarters = sorted(avm_df["quarter"].unique().tolist())
     X_tensor = prepare_spatiotemporal_features(
         panel, hex_ids, quarters, all_obs_quarters, pure_base, sat_emb_cols, n_pca=6
@@ -100,8 +81,6 @@ def export_live_e3(args):
     live_panel = panel[panel["quarter"] == live_q].sort_values("h3_id").reset_index(drop=True)
     assert live_panel["h3_id"].tolist() == hex_ids
 
-    # Hex-grouped 5-fold out-of-hex CV across all observed snapshots so every observed hex
-    # gets an unbiased out-of-hex fair value (zero in-sample Value Gap shrinkage)
     gkf = GroupKFold(n_splits=5)
     n_hex = len(hex_ids)
     fold_preds_all = np.zeros((5, n_hex, 3), dtype=np.float64)
@@ -124,12 +103,10 @@ def export_live_e3(args):
         val_obs = avm_df.iloc[val_idx].copy()
         val_hex_set = set(val_obs["h3_id"])
 
-        # 1. CatBoost Pure-Physical + in-fold Sat PCA
         tr_cb, live_cb, pca_cols = add_infold_sat_pca(tr_obs, live_panel, sat_emb_cols, n_components=6)
         cb_q10, cb_q50, cb_q90 = fit_predict_raw("catboost", tr_cb, live_cb, pure_base + pca_cols, seed=42 + fold_i)
-        cb_mat = np.vstack([cb_q10, cb_q50, cb_q90]).T  # (N, 3)
+        cb_mat = np.vstack([cb_q10, cb_q50, cb_q90]).T
 
-        # 2. ST-GATv2 (2-seed inner average with inner hex-grouped early stopping)
         inner_gkf = GroupKFold(n_splits=5)
         inner_splits = list(inner_gkf.split(tr_obs, groups=tr_obs["h3_id"]))
         gat_seed_preds, gat_seed_attns = [], []
@@ -152,7 +129,6 @@ def export_live_e3(args):
         gat_mat = np.mean(gat_seed_preds, axis=0)
         oof_attn_sum += np.mean(gat_seed_attns, axis=0) / 5.0
 
-        # 3. 50/50 E3 Ensemble blend
         blend_q10, blend_q50, blend_q90 = enforce_non_crossing(
             0.5 * cb_mat[:, 0] + 0.5 * gat_mat[:, 0],
             0.5 * cb_mat[:, 1] + 0.5 * gat_mat[:, 1],
@@ -161,11 +137,9 @@ def export_live_e3(args):
         blend_mat = np.vstack([blend_q10, blend_q50, blend_q90]).T
         fold_preds_all[fold_i] = blend_mat
 
-        # Record strict out-of-hex live predictions for hexes held out in this fold
         for h in val_hex_set:
             oof_live_preds[h2i[h]] = blend_mat[h2i[h]]
 
-        # Collect unbiased out-of-hex 2026Q3 calibration residuals for CQR
         val_26 = val_obs[val_obs["quarter"] == live_q]
         if not val_26.empty:
             v_idx = val_26["h3_id"].map(h2i).to_numpy(dtype=np.int64)
@@ -177,13 +151,11 @@ def export_live_e3(args):
 
         print(f"  Completed out-of-hex CV fold {fold_i + 1}/5 (held-out hexes: {len(val_hex_set)})")
 
-    # Fill hexes never observed in any snapshot with the full 5-fold ensemble mean
     mean_5fold = np.mean(fold_preds_all, axis=0)
     unseen_mask = np.isnan(oof_live_preds[:, 1])
     final_raw = oof_live_preds.copy()
     final_raw[unseen_mask] = mean_5fold[unseen_mask]
 
-    # Calibrate 80% conformal interval strictly from out-of-hex 2026Q3 residuals
     y_cal = np.concatenate(cal_y)
     q10_cal = np.concatenate(cal_q10)
     q50_cal = np.concatenate(cal_q50)
@@ -210,27 +182,31 @@ def export_live_e3(args):
         f"Hit@15%={cv_eval['hit_15_pct']:.1f}% | Cov@80%={cv_eval['coverage_80']:.4f}"
     )
 
-    # Assemble rich 209-hex serving table
     snaps = pd.read_parquet("data/processed/market_snapshots.parquet")
     s26 = snaps[snaps["quarter"] == live_q].set_index("h3_id")
     causal_df = pd.read_parquet("artifacts/predictions/causal_uplift_2026q3.parquet").set_index("h3_id")
-    loc_labels = build_hex_locality_labels()
+    boom_path = ROOT / "artifacts" / "predictions" / "next_boom_v2_2026_2029.parquet"
+    boom_df = pd.read_parquet(boom_path).set_index("h3_id") if boom_path.exists() else None
+    loc_labels = build_clean_hex_labels(cfg, hex_gdf)
 
-    out = live_panel[[
+    base_cols = [
         "h3_id", "corridor", "lat", "lon", "quarter",
         "rent_per_sqft", "gross_rental_yield",
         "pop_density_per_km2", "elev_mean_m", "flood_risk_index",
-        "cum_projects", "active_projects", "extension_rate", "liquidity_risk_score",
-        "dist_nearest_open_infra_km", "dist_nearest_uc_infra_km",
+        "cum_projects", "active_projects", "extension_rate", "liquidity_risk_score", "supply_pressure_index",
+        "dist_nearest_open_infra_km", "dist_nearest_uc_infra_km", "dist_nearest_rail_km",
         "infra_operational_score", "infra_pipeline_score",
         "avg_hub_commute_min", "commute_time_saved_min",
-        "tt_bkc_min", "tt_thane_wagle_min", "tt_airoli_it_min", "tt_belapur_cbd_min", "tt_nmia_ulwe_min",
+        "road_avg_hub_min", "road_min_job_hub_min", "road_circuity_ratio",
+        "osm_livability_index", "osm_civic_index", "osm_commercial_index",
         "cnn_pred_delta_ndbi", "ndbi_mean", "ndvi_mean", "viirs_rad_mean", "viirs_rad_yoy_growth",
-    ]].copy()
+    ]
+    out = live_panel[[c for c in base_cols if c in live_panel.columns]].copy()
 
     out["locality_label"] = out["h3_id"].map(loc_labels).fillna(out["corridor"].str.replace("_", " ").str.title())
-    out["obs_price_sqft"] = out["h3_id"].map(s26["price_per_sqft"])
+    out["obs_price_sqft"] = out["h3_id"].map(s26["price_per_sqft"]).round(0)
     out["obs_tier"] = out["h3_id"].map(s26["observed_tier"]).fillna("unobserved")
+    out["market_segment"] = np.where(out["obs_price_sqft"].notna(), "LIQUID", "FRONTIER")
     out["sy_yoy_2026_pct"] = (out["h3_id"].map(s26["sy_yoy_2026"]) * 100.0).round(2)
 
     out["fair_log_q10"] = np.round(c10, 4)
@@ -242,10 +218,40 @@ def export_live_e3(args):
     out["uncertainty_width_pct"] = np.round(((out["fair_q90_sqft"] - out["fair_q10_sqft"]) / out["fair_q50_sqft"]) * 100.0, 1)
 
     obs_px = out["obs_price_sqft"].to_numpy(dtype=float)
-    out["value_gap_pct"] = np.where(np.isfinite(obs_px) & (obs_px > 0), np.round((out["fair_q50_sqft"] / obs_px - 1.0) * 100.0, 2), np.nan)
+    out["value_gap_pct"] = np.where(
+        np.isfinite(obs_px) & (obs_px > 0),
+        np.round((out["fair_q50_sqft"] / obs_px - 1.0) * 100.0, 2),
+        np.nan,
+    )
     out["causal_commute_uplift_pct"] = out["h3_id"].map(causal_df["causal_commute_uplift_pct"]).fillna(0.0)
 
-    # Flag hexes in the unpriced completion re-rating window (within 4km of UC infra, >3km from open transit)
+    # Merge Mitigated Boom Engine v2.2 (OOH Trees 2026->2029 Re-Rating + Flood Flags)
+    if boom_df is not None:
+        for col in [
+            "ooh_rerating_3y_pct",
+            "sched_commute_gain_min",
+            "sched_opening_catalyst",
+            "pred_phys_boom_pctile",
+            "pred_new_rera_3y",
+            "flood_risk_flag",
+            "next_boom_v2_score",
+        ]:
+            if col in boom_df.columns:
+                out[col] = out["h3_id"].map(boom_df[col])
+
+        # Re-anchor proj_2029_sqft to strict out-of-hex fair_q50_sqft for complete consistency
+        out["proj_2029_sqft"] = np.round(
+            out["fair_q50_sqft"] * (1.0 + out["ooh_rerating_3y_pct"].fillna(0.0) / 100.0), 0
+        )
+        out["total_implied_upside_3y_pct"] = np.where(
+            np.isfinite(obs_px) & (obs_px > 0),
+            np.round((out["proj_2029_sqft"] / obs_px - 1.0) * 100.0, 2),
+            out["ooh_rerating_3y_pct"],
+        )
+    else:
+        flood_v = out["flood_risk_index"].fillna(0.25)
+        out["flood_risk_flag"] = np.where(flood_v >= 0.50, "HIGH_FLOOD", np.where(flood_v >= 0.30, "MODERATE", "LOW"))
+
     out["unpriced_infra_catalyst"] = (
         (out["dist_nearest_uc_infra_km"] <= 4.0) & (out["dist_nearest_open_infra_km"] > 3.0)
     ).astype(int)
@@ -266,7 +272,6 @@ def export_live_e3(args):
     out["investment_tier"] = out.apply(assign_investment_tier, axis=1)
     out["cqr_qhat"] = round(q_hat, 4)
 
-    # Save top-3 GATv2 neighbor spillovers with human-readable labels
     attn_rows = []
     for i, h_src in enumerate(hex_ids):
         row_w = oof_attn_sum[i].copy()
@@ -289,20 +294,22 @@ def export_live_e3(args):
     out.to_parquet(out_path, index=False)
     pd.DataFrame(attn_rows).to_parquet(attn_path, index=False)
 
-    print(f"\nSaved live 209-hex E3 serving table -> {out_path}")
+    print(f"\nSaved unified 209-hex serving table ({out.shape[0]} rows x {out.shape[1]} cols) -> {out_path}")
     print("\nInvestment Tier Breakdown across 209 MMR Hexes:")
     print(out["investment_tier"].value_counts().to_string())
-    print("\nTop 10 Undervalued + Catalyst Opportunities (Observed Hexes Only):")
-    top10 = (
-        out[out["obs_price_sqft"].notna()]
-        .sort_values("screening_score", ascending=False)
-        .head(10)[["h3_id", "corridor", "locality_label", "obs_price_sqft", "fair_q50_sqft", "value_gap_pct", "causal_commute_uplift_pct", "flood_risk_index", "screening_score", "investment_tier"]]
-    )
-    print(top10.to_string(index=False))
+
+    print("\nTop 10 LIQUID Boom + Value Opportunities (Excluding HIGH_FLOOD):")
+    core = out[(out["market_segment"] == "LIQUID") & (out["flood_risk_flag"] != "HIGH_FLOOD")]
+    sort_col = "next_boom_v2_score" if "next_boom_v2_score" in core.columns else "screening_score"
+    cols_show = [
+        "corridor", "locality_label", "obs_price_sqft", "fair_q50_sqft", "proj_2029_sqft",
+        "value_gap_pct", "ooh_rerating_3y_pct", "flood_risk_flag", sort_col, "investment_tier",
+    ]
+    print(core.sort_values(sort_col, ascending=False).head(10)[[c for c in cols_show if c in core.columns]].to_string(index=False))
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Export live 209-hex E3 Ensemble (GATv2 + CatBoost + CQR) scores for API serving.")
+    parser = argparse.ArgumentParser(description="Export unified 209-hex E3 AVM + Boom Engine v2.2 serving table.")
     parser.add_argument("--seeds-per-fold", type=int, default=2, help="GATv2 inner seeds per CV fold")
     parser.add_argument("--cpu", action="store_true", help="Force CPU execution")
     args = parser.parse_args()
