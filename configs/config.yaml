@@ -1,0 +1,53 @@
+project:
+  name: "urban-alpha"
+  gee_project_id: "involuted-reach-447213-m9"  # Replace after GEE registration
+
+spatial:
+  h3_resolution: 7           # ~5.16 km² per hex (~130-160 land hexes across MMR corridors)
+  crs_geographic: "EPSG:4326"
+  crs_metric: "EPSG:32643"   # UTM Zone 43N (exact meter projection for Mumbai/MMR)
+
+  # Approximate corridor bounding boxes: [min_lat, min_lon, max_lat, max_lon]
+  corridors:
+    thane:           [19.16, 72.93, 19.29, 73.03]
+    kalyan_dombivli: [19.17, 73.06, 19.27, 73.18]
+    bhiwandi:        [19.26, 73.01, 19.34, 73.12]
+    navi_mumbai:     [19.01, 72.98, 19.16, 73.08]
+    panvel:          [18.93, 73.06, 19.04, 73.18]
+    mira_bhayandar:  [19.26, 72.81, 19.33, 72.91]
+    vasai_virar:     [19.34, 72.77, 19.48, 72.88]
+
+temporal:
+  start_year: 2019
+  end_year: 2026
+
+satellite:
+  collection: "COPERNICUS/S2_SR_HARMONIZED"
+  cloud_score_collection: "GOOGLE/CLOUD_SCORE_PLUS/V1/S2_HARMONIZED"
+  bands: ["B2", "B3", "B4", "B8", "B11", "B12"]  # Blue, Green, Red, NIR, SWIR1, SWIR2
+  patch_size_px: 128          # 128 x 128 px @ 10m = 1.28 km x 1.28 km centered on hex
+  pixel_scale_m: 10
+  cs_threshold: 0.55          # Cloud Score+ clear-pixel threshold
+  monsoon_cs_threshold: 0.30  # Relaxed fallback for Q3 (Jul-Sep) heavy cloud cover
+  max_workers: 8
+
+ranking:
+  lambda_uncertainty: 0.35
+  gamma_downside: 0.50
+  delta_liquidity: 0.25
+
+paths:
+  raw_satellite_dir: "data/raw/satellite"
+  hexes_parquet: "data/processed/mmr_hexes.parquet"
+  base_edges_parquet: "data/processed/mmr_base_edges.parquet"
+  satellite_index_parquet: "data/processed/satellite_index.parquet"
+  infra_events_parquet: "data/processed/infra_events.parquet"
+  hex_infra_quarterly_parquet: "data/processed/hex_infra_quarterly.parquet"
+  dynamic_edges_parquet: "data/processed/mmr_dynamic_edges.parquet"
+  sat_embeddings_parquet: "data/processed/sat_embeddings.parquet"
+  cnn_checkpoint_dir: "artifacts/checkpoints"
+  hex_static_risk_parquet: "data/processed/hex_static_risk.parquet"
+  hex_viirs_quarterly_parquet: "data/processed/hex_viirs_quarterly.parquet"
+  raw_market_dir: "data/raw/market"
+  hex_rera_quarterly_parquet: "data/processed/hex_rera_quarterly.parquet"
+  master_panel_parquet: "data/processed/mmr_panel.parquet"
