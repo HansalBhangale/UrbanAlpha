@@ -39,7 +39,7 @@ export function AuditPage() {
   const [err, setErr] = useState<string | null>(null);
 
   // Token-gated zero-downtime hot reload
-  const [token, setToken] = useState('dev-reload-token');
+  const [token, setToken] = useState('');
   const [reloadMsg, setReloadMsg] = useState<string | null>(null);
   const [reloading, setReloading] = useState(false);
 
@@ -89,10 +89,15 @@ export function AuditPage() {
         <p className="eyebrow num">MODEL AUDIT & CONTINUOUS RETRAINING · API v{health?.version ?? '2.2.0'}</p>
         <Split as="h1" text="Every number audited. Every release gated." />
         <p className="lede">
-          Live snapshot health, automated promotion gates (accuracy, CQR coverage, zero-bounce kill-test, 19/19 contract tests), and full out-of-sample benchmark CSVs served straight from the backend.
+          Live snapshot health, automated promotion gates (accuracy, CQR coverage, zero-bounce kill-test, contract tests), and full out-of-sample benchmark CSVs served straight from the backend.
         </p>
 
-        {err && <p className="empty">Audit unavailable ({err}). Start FastAPI on port 8000.</p>}
+        {err && (
+          <p className="empty">
+            Audit unavailable ({err}). Start FastAPI on port 8000.{' '}
+            <button className="btn btn--sm" onClick={loadAll}>Retry</button>
+          </p>
+        )}
 
         {mon && (
           <>
@@ -185,7 +190,7 @@ export function AuditPage() {
                     aria-label="X-Admin-Token"
                     placeholder="X-Admin-Token"
                   />
-                  <button className="btn btn--sm" disabled={reloading} onClick={triggerReload}>
+                  <button className="btn btn--sm" disabled={reloading || !token.trim()} onClick={triggerReload}>
                     {reloading ? 'Reloading…' : 'Hot reload artifacts'}
                   </button>
                 </div>

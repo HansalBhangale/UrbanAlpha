@@ -29,7 +29,7 @@ export interface Dataset {
 }
 
 type Row = Record<string, unknown>;
-const BASE: string = import.meta.env.VITE_API_URL ?? '';
+const BASE: string = import.meta.env.VITE_API_URL ?? import.meta.env.VITE_API_BASE ?? '';
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);

@@ -219,6 +219,7 @@ INFRA_PROJECTS = [
         "planned_open_q": "2027Q4",
         "actual_open_q": None,
         "speed_kmph": 65.0,
+        "hub_links": ["airoli_it", "thane_wagle"],
         "hub_time_reduction_pct": 0.32,
         "stations": [
             ("Airoli Mulund Link", 19.1568, 72.9986),
@@ -236,6 +237,7 @@ INFRA_PROJECTS = [
         "planned_open_q": "2028Q4",
         "actual_open_q": None,
         "speed_kmph": 70.0,
+        "hub_links": ["thane_wagle", "bkc"],
         "hub_time_reduction_pct": 0.35,
         "stations": [
             ("Tikuji-ni-Wadi (Thane Portal)", 19.2395, 72.9610),
@@ -251,6 +253,7 @@ INFRA_PROJECTS = [
         "planned_open_q": "2028Q4",
         "actual_open_q": None,
         "speed_kmph": 65.0,
+        "hub_links": ["belapur_cbd", "airoli_it"],
         "hub_time_reduction_pct": 0.28,
         "stations": [
             ("Turbhe / Juinagar Portal", 19.0705, 73.0185),
@@ -266,6 +269,7 @@ INFRA_PROJECTS = [
         "planned_open_q": "2027Q2",
         "actual_open_q": None,
         "speed_kmph": 65.0,
+        "hub_links": ["bkc", "nmia_ulwe"],
         "hub_time_reduction_pct": 0.26,
         "stations": [
             ("Atal Setu Ulwe Interchange", 18.9690, 73.0320),
@@ -411,7 +415,7 @@ def build_infra_artifacts(cfg: dict):
                 operational_score += catchment
                 min_dist_open_km = np.minimum(min_dist_open_km, dists)
                 # Apply effective travel-time reduction to linked hubs for catchment hexes
-                for hub in p["hub_links"]:
+                for hub in p.get("hub_links", []):
                     reduction = p["hub_time_reduction_pct"] * catchment
                     eff_hub_min[hub] = eff_hub_min[hub] * (1.0 - reduction)
             else:  # Announced (1) or Under Construction (2)

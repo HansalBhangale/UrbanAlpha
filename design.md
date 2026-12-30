@@ -21,8 +21,14 @@ A survey instrument for land: dark map, ink and bone surfaces, one signal colour
 | `--marigold` | `#FFB000` | The only accent: actions, growth, metro, selection |
 | `--jade` | `#2FBF8F` | Below fair value, expressways |
 | `--vermilion` | `#E84A2F` | Above fair value, flood, risk |
+| `--ink-mute` | `#46544B` | Secondary text on paper |
+| `--jade-ink` | `#13795A` | Positive bars and marks on paper |
+| `--jade-ink-deep` | `#0E6B4D` | Low-risk tag text on paper |
+| `--marigold-ink` | `#8C5F00` | Moderate-risk tag text on paper |
 
 Rules: colour never carries meaning alone (add a legend or label). Missing values are slate, never zero. On marigold, text is ink. The map mirrors these values as RGB in `src/map/MapStage.tsx` (`C`).
+
+MapLibre basemap palette (`BASEMAP` in `src/map/MapStage.tsx`): background `#0E1411` (`--ink`), water `#0A2723`, landcover `#131F17`, roads `#34423A`, rail `#55665B`. Vector tiles come from OpenFreeMap (`https://tiles.openfreemap.org/planet`), attribution © OpenStreetMap · OpenFreeMap.
 
 ## 3. Type
 
@@ -90,6 +96,15 @@ Reuse these before inventing new ones. A new animation gets a new row.
 | M15 | Dropdown stagger | items slide in 50ms apart; Escape closes | `Nav` |
 | M16 | Scroll progress + ticker | spring bar; 60s marquee, pauses on hover | `Nav`, `Hero` |
 | M17 | Chapter card and rail | card slides from left; active rail segment lengthens | `Intelligence` |
+| M18 | Rank reorder cascade | `layout` spring reorder on screener lens / filter change | `ScreenerPage` |
+| M19 | Dual upside split-bar | jade entry-gap + marigold 3Y re-rating bars scale from baseline | `ScreenerPage` |
+| M20 | TreeSHAP step waterfall | 7 grouped buckets step cumulatively from MMR base to `fair_q50_sqft` | `DossierPage` |
+| M21 | 32Q telemetry SVG draw | GSAP `strokeDashoffset` draw-on + pointer scrub crosshair | `DossierPage` |
+| M22 | Delay stress needle | spring beam + odometer price snap across LOPO delayed projects | `DossierPage` |
+| M23 | Cost ledger & diverging IRR | stacked FY 2026–27 tax bar + 4-scenario IRR bars diverging from 0% | `DossierPage` |
+| M24 | Constraint filter funnel | 4-stage narrowing bar (`grid → pool → strict → shortlist`) + live hub arcs | `MatchmakerPage` |
+| M25 | Winner beacon | per-metric marigold top bar & badge across 2–5 compared columns | `ComparePage` |
+| M26 | Gate pass sequence & CQR gauge | staggered promotion-gate ticks + calibrated 75–88% coverage needle | `AuditPage` |
 | G1 | Hex reveal wave | cells rise outward from Thane | map |
 | G2 | Scene fly-through | `flyTo` 2.2s (hero 4.2s), copy side kept clear with padding | map |
 | G3 | Colour and height morph | fill 900ms, elevation 1100ms | map |

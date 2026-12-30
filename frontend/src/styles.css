@@ -9,6 +9,10 @@
   --marigold: #ffb000;
   --jade: #2fbf8f;
   --vermilion: #e84a2f;
+  --ink-mute: #46544b;
+  --jade-ink: #13795a;
+  --jade-ink-deep: #0e6b4d;
+  --marigold-ink: #8c5f00;
   --line: rgb(236 233 222 / 0.14);
   --display: 'Bricolage Grotesque Variable', sans-serif;
   --body: 'IBM Plex Sans', sans-serif;
@@ -46,7 +50,7 @@ main { position: relative; z-index: 1; pointer-events: none; }
 .panel { background: rgb(14 20 17 / 0.86); backdrop-filter: blur(14px); border: 1px solid var(--line); padding: 1.75rem; border-radius: 4px; }
 .solid { background: var(--ink); padding: 8rem var(--pad); }
 .paper { background: var(--paper); color: var(--ink); }
-.paper .source, .paper .empty { color: #46544b; }
+.paper .source, .paper .empty { color: var(--ink-mute); }
 
 /* Buttons: label rolls on hover */
 .btn { text-shadow: none; display: inline-block; background: var(--marigold); color: var(--ink); font-weight: 600; padding: 0.85rem 1.5rem; border-radius: 2px; text-decoration: none; }
@@ -167,7 +171,7 @@ main { position: relative; z-index: 1; pointer-events: none; }
 .firewall text { font: 16px var(--mono); fill: var(--ink); }
 .firewall .fw-on { fill: var(--bone); }
 .fw-lane { stroke: var(--slate); stroke-dasharray: 3 6; fill: none; }
-.fw-feature { fill: #13795a; }
+.fw-feature { fill: var(--jade-ink); }
 .fw-price { fill: var(--vermilion); }
 .fw-model, .fw-wall { fill: var(--ink); }
 
@@ -227,6 +231,7 @@ main { position: relative; z-index: 1; pointer-events: none; }
 .navsearch__list button { width: 100%; display: flex; justify-content: space-between; align-items: center; padding: 0.55rem 0.75rem; text-align: left; border-bottom: 1px solid rgb(14 20 17 / 0.1); }
 .navsearch__list button:hover { background: var(--marigold); }
 .navsearch__list small { display: block; font: 0.7rem var(--mono); opacity: 0.7; }
+.navsearch__err { padding: 0.55rem 0.75rem; font: 0.75rem var(--mono); color: var(--ink); }
 
 .page { min-height: 100vh; }
 .pagehero { min-height: 78vh; display: flex; align-items: flex-end; padding: 7rem var(--pad) 3rem; }
@@ -260,15 +265,15 @@ main { position: relative; z-index: 1; pointer-events: none; }
 .tag--low { border-color: var(--jade); color: var(--jade); }
 .tag--moderate { border-color: var(--marigold); color: var(--marigold); }
 .tag--high_flood { border-color: var(--vermilion); color: var(--vermilion); }
-.paper .tag--low { color: #0e6b4d; border-color: #0e6b4d; }
-.paper .tag--moderate { color: #8c5f00; border-color: #8c5f00; }
+.paper .tag--low { color: var(--jade-ink-deep); border-color: var(--jade-ink-deep); }
+.paper .tag--moderate { color: var(--marigold-ink); border-color: var(--marigold-ink); }
 
 .corridgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 1rem; margin-top: 2rem; }
 .corridcard { border: 1px solid rgb(14 20 17 / 0.22); padding: 1.25rem; border-radius: 4px; background: rgb(14 20 17 / 0.04); }
 .corridcard header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 1rem; }
 .corridcard h3 { margin: 0; font-size: 1.25rem; }
 .corridcard__dl { display: grid; grid-template-columns: 1fr 1fr; gap: 0.65rem; margin-bottom: 1rem; }
-.corridcard__dl dt { font-size: 0.72rem; color: #46544b; }
+.corridcard__dl dt { font-size: 0.72rem; color: var(--ink-mute); }
 .corridcard__dl dd { font-size: 1rem; }
 
 /* Dossier: M20 SHAP Waterfall, M21 Telemetry, M22 Stress, M23 Deal Calculator */
@@ -280,14 +285,14 @@ main { position: relative; z-index: 1; pointer-events: none; }
 .wf-row__mark { position: absolute; top: -3px; width: 2px; height: 24px; background: var(--ink); }
 .wf-row__mark--final { width: 3px; background: var(--marigold); }
 .wf-bar { position: absolute; top: 3px; height: 12px; }
-.wf-bar--jade { background: #13795a; }
+.wf-bar--jade { background: var(--jade-ink); }
 .wf-bar--vermilion { background: var(--vermilion); }
 .wf-bar--marigold { background: var(--marigold); }
 .wf-row__val { text-align: right; }
 
 .tele__read { display: flex; align-items: baseline; gap: 1rem; margin-bottom: 0.5rem; }
 .tele__read strong { font-size: 1.5rem; font-weight: 400; }
-.tele__read small { color: #46544b; font-size: 0.75rem; }
+.tele__read small { color: var(--ink-mute); font-size: 0.75rem; }
 .tele__svg { width: 100%; height: auto; display: block; border: 1px solid rgb(14 20 17 / 0.18); background: rgb(14 20 17 / 0.03); }
 .tele__axis { stroke: rgb(14 20 17 / 0.25); stroke-width: 1; }
 .tele__line { fill: none; stroke: var(--ink); stroke-width: 2.5; }
@@ -318,18 +323,18 @@ main { position: relative; z-index: 1; pointer-events: none; }
 .ledgerbar { display: flex; height: 14px; gap: 2px; margin-bottom: 1.25rem; }
 .ledgerbar__seg--ink { background: var(--ink); }
 .ledgerbar__seg--marigold { background: var(--marigold); }
-.ledgerbar__seg--jade { background: #13795a; }
+.ledgerbar__seg--jade { background: var(--jade-ink); }
 .ledgerbar__seg--vermilion { background: var(--vermilion); }
 .readout--paper { border-color: rgb(14 20 17 / 0.22); }
-.readout--paper dt { color: #46544b; }
+.readout--paper dt { color: var(--ink-mute); }
 
 .irrlist { border-top: 1px solid rgb(14 20 17 / 0.2); }
 .irrrow { display: grid; grid-template-columns: minmax(11rem, 1.3fr) 1fr 9.5rem; gap: 0.75rem; align-items: center; padding: 0.65rem 0; border-bottom: 1px solid rgb(14 20 17 / 0.14); font-size: 0.85rem; }
-.irrrow small { display: block; font-size: 0.72rem; color: #46544b; }
+.irrrow small { display: block; font-size: 0.72rem; color: var(--ink-mute); }
 .irrbar { position: relative; height: 14px; background: rgb(14 20 17 / 0.08); }
 .irrbar__zero { position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--ink); }
 .irrbar__fill { position: absolute; top: 2px; height: 10px; }
-.irrbar__fill--pos { background: #13795a; }
+.irrbar__fill--pos { background: var(--jade-ink); }
 .irrbar__fill--neg { background: var(--vermilion); }
 
 .complist { display: grid; gap: 0.75rem; margin-top: 1.25rem; }
@@ -399,7 +404,7 @@ main { position: relative; z-index: 1; pointer-events: none; }
 .minishap__row { display: grid; grid-template-columns: 7.5rem 1fr 4.5rem; gap: 0.5rem; align-items: center; font-size: 0.75rem; }
 .minishap__track { height: 8px; background: rgb(14 20 17 / 0.1); }
 .minishap__pos, .minishap__neg { display: block; height: 100%; transform-origin: left; }
-.minishap__pos { background: #13795a; }
+.minishap__pos { background: var(--jade-ink); }
 .minishap__neg { background: var(--vermilion); }
 
 /* Audit & MLOps (M26 Gate Sequence, CQR Gauge & Data Tables) */

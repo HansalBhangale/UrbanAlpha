@@ -63,8 +63,8 @@ Buying or investing in MMR real estate usually comes with three frustrating blin
 
 ## How Well Does It Work? (In Plain English)
 
-* **Pricing today's fair value:** On a typical ₹10,000 per sq. ft. neighborhood it has not seen during training, the model usually lands within **about ₹900** of actual market rates—purely from satellite and neighborhood signals. Because no automated tool can pin down one exact transaction price, it provides a **fair-price band** that captures the true rate **roughly 4 out of 5 times**.
-* **Spotting where construction booms next:** In a blind "time-machine test" (freezing the data in 2022 and hiding everything after), **3 out of every 4 neighborhoods** flagged as upcoming hotspots actually became MMR's fastest-growing construction, nightlight, and RERA-launch zones over the next four years.
+* **Pricing today's fair value:** On a typical ₹10,000 per sq. ft. neighborhood it has not seen during training, the model's median error is **about ₹1,040** (10.42%)—from physical, satellite, and neighborhood signals with zero portal/listing prices as inputs. Because no automated tool can pin down one exact transaction price, it provides a **fair-price band** that captures the true rate **roughly 4 out of 5 times** (81.25% cross-conformal out-of-sample coverage).
+* **Spotting where construction booms next:** In purged walk-forward out-of-sample tests (8Q and 12Q horizons), **more than half** of the neighborhoods flagged in the top 20 for upcoming hotspots (56.2% precision at 8Q, 61.3% at 12Q; 2.25× / 2.45× lift) became MMR's fastest-growing construction, nightlight, and RERA-launch zones.
 * **Picking areas that beat the market:** In that same blind 2022-to-2026 test, **nearly 4 out of 5** of the top-ranked pockets beat the average suburb in actual price appreciation. Over four years, top-ranked neighborhoods outperformed bottom-ranked ones by roughly **₹24 to ₹29 extra appreciation for every ₹100 invested** (~5–6% extra per year).
 * **Catching what buyers usually miss:** Historical analysis shows that new transit and road projects rarely get fully priced in while under construction—there tends to be an additional jump once they actually open—and that asking prices in heavy-flooding or delay-prone pockets generally show **no meaningful discount** compared to safer areas.
 
@@ -111,7 +111,7 @@ flowchart TB
 
     subgraph PANEL["2. Master Spatiotemporal Panel"]
         P1["mmr_panel.parquet<br/>209 H3 Hexes x 32 Quarters (2019Q1-2026Q4)<br/>6,688 rows x 163 cols"]
-        P2["mmr_dynamic_edges.parquet<br/>33,634 Dynamic Graph Edges<br/>Avg degree 6.08 at 2026Q4"]
+        P2["mmr_dynamic_edges.parquet<br/>33,634 Dynamic Graph Edges<br/>Avg degree 10.163 at 2026Q4"]
     end
 
     subgraph ENG["3. Audited ML, Causal & Explainability Engines"]
@@ -207,7 +207,7 @@ Road circuity ratio captures physical barriers like Thane Creek, Vasai Creek, an
 <details>
 <summary><b>Interactive Deep Dive: Orthogonal 51-Feature Physical Stack (`tabular.py` & `st_gnn.py`)</b></summary>
 
-Pruned from `69` collinear columns to `51` orthogonal pure-physical features (`45` engineered + `6` in-fold Sentinel-2 PCA components) to prevent small-sample tree dilution:
+Pruned from `69` collinear columns to `51` orthogonal pure-physical features (`45` engineered + `6` in-fold Sentinel-2 PCA components) to prevent small-sample tree dilution. Zero portal/listing prices are used as inputs; two features are lagged official macro indices (`official_index_lag1`, `official_yoy_lag1`):
 
 - **Demographic, Terrain & MahaRERA (`22` features):** `pop_density_per_km2`, `elev_mean_m`, `flood_risk_index`, `cum_projects`, `new_projects_launched`, `launches_4q_rolling`, `launch_velocity_yoy`, `active_projects`, `extension_rate`, `promoter_hhi`, `supply_pressure_index`, `liquidity_risk_score`, `official_index_lag1`, `official_yoy_lag1`, `dist_nearest_mall_km`, `dist_nearest_office_km`, `osm_civic_index`, `osm_commercial_index`, `osm_livability_index`, `nbr1_ndbi_mean`, `nbr1_viirs_rad_mean`, `nbr1_osm_livability_index`.
 - **Infrastructure & Barrier-Aware Connectivity (`17` features):** `dist_nearest_open_infra_km`, `dist_nearest_uc_infra_km`, `infra_operational_score`, `infra_pipeline_score`, `avg_hub_commute_min`, `commute_time_saved_min`, `dist_nearest_rail_km`, `osm_rail_access_score`, `road_tt_bkc_min`, `road_tt_thane_wagle_min`, `road_tt_airoli_min`, `road_tt_belapur_min`, `road_tt_nmia_min`, `road_avg_hub_min`, `road_min_job_hub_min`, `road_circuity_ratio`, `nbr1_road_avg_hub_min`.
@@ -225,7 +225,7 @@ Pruned from `69` collinear columns to `51` orthogonal pure-physical features (`4
 
 ```mermaid
 flowchart LR
-    X["45 Physical Features<br/>(Zero Price Inputs)"] --> PREP["In-Fold Preprocessing<br/>Median Impute + Scale"]
+    X["45 Physical Features<br/>(Zero Portal/Listing Prices; 2 Lagged Macro Indices)"] --> PREP["In-Fold Preprocessing<br/>Median Impute + Scale"]
     EMB["Raw Sentinel-2 CNN<br/>Embeddings"] --> PCA["In-Fold 6-Comp PCA<br/>(Fit on Train Only)"]
     PCA --> F51["51 Orthogonal Features"]
     PREP --> F51
@@ -233,14 +233,14 @@ flowchart LR
     F51 --> CB["CatBoost Quantile<br/>(A4 Pure-Physical)<br/>q10, q50, q90"]
 
     F51 --> SEQ["Temporal Window<br/>(209 x 4Q x 51)"]
-    G["Dynamic Transit Graph<br/>N=209, T=32, Avg deg 6.08"] --> GAT["ST-GATv2 Ensemble<br/>(G1: GRU + GATv2Conv)<br/>5 Seeds | GPU"]
+    G["Dynamic Transit Graph<br/>N=209, T=32, Avg deg 10.163"] --> GAT["ST-GATv2 Ensemble<br/>(G1: GRU + GATv2Conv)<br/>5 Seeds | GPU"]
     SEQ --> GAT
     GAT --> ATT["Top-3 Attention<br/>Spillover Weights"]
 
     CB --> BLEND["E3 Ensemble Blend<br/>50% CatBoost + 50% ST-GATv2<br/>Non-Crossing Enforce"]
     GAT --> BLEND
 
-    BLEND --> CQR["Hex-Grouped CQR<br/>Calibrate q_hat<br/>(Live 2026Q3: +0.0278)"]
+    BLEND --> CQR["Hex-Grouped CQR<br/>Calibrate q_hat<br/>(Live 2026Q3: +0.0385)"]
     CQR --> OUT["Intrinsic Fair Value<br/>fair_q10_sqft<br/>fair_q50_sqft<br/>fair_q90_sqft"]
 ```
 
@@ -348,6 +348,8 @@ Three additional longer-dated metro lines (`METRO_L5_P2`, `METRO_L12`, `METRO_L1
 | `METRO_L12` | Metro | — | Beyond `2029Q3` | 0.25 | 0.20 | 0.40 | 0.80 | **0.95** | 0.85 |
 | `METRO_L13` | Metro | — | Beyond `2029Q3` | **0.85** | 0.80 | 0.20 | 0.10 | 0.05 | 0.05 |
 
+> **Hand-specified priors:** `PROJECT_HUB_WEIGHTS` (above) and the `next_boom_v2_score` weights are analyst priors, not estimated parameters. Re-estimate them only once observed post-opening price outcomes are available.
+
 </details>
 
 ---
@@ -364,7 +366,7 @@ flowchart TD
     Q2 -->|"infra_op / dist_open / tt_saved<br/>std = 0.0000 (constant!)"| Q3{"Test 3: Strict Out-of-Hex<br/>GroupKFold + Partial(|logP22)"}
 
     Q3 --> G["OOH ST-GATv2<br/>std 0.391 -> 0.324 (compressed)<br/>Bounce corr: +0.406<br/>exact_both Partial: -0.1618<br/>2Y Double-Blind: -0.1257"]
-    Q3 --> T["OOH Trees (CatBoost+LGBM)<br/>std 0.324 -> 0.333 (stable)<br/>Bounce corr: -0.009<br/>exact_both Partial: +0.3644<br/>2Y Double-Blind: +0.1284"]
+    Q3 --> T["OOH Trees (CatBoost+LGBM)<br/>std 0.324 -> 0.333 (stable)<br/>Bounce corr: -0.009<br/>exact_both Partial: +0.3645<br/>2Y Double-Blind: +0.1284"]
 
     G --> REJ["REJECTED for Counterfactuals<br/>(Kept strictly for current Fair Value)"]
     T --> PROM["PROMOTED to Boom Engine v2.2<br/>Enforced via pytest + CT gate:<br/>abs(bounce) < 0.15 and partial > 0.25"]
@@ -405,13 +407,14 @@ flowchart LR
 <details>
 <summary><b>Interactive Deep Dive: Sample Reconciled Explainability Output (Kalwa / <code>87608b50bffffff</code>)</b></summary>
 
-* **SHAP Waterfall Reconciliation:** `MMR Base ₹9,793` + `7 Grouped Buckets` = **`₹15,706/sqft`** (matches `fair_q50_sqft` to the exact rupee, anchored by `+₹2,678/sqft` from Job-Hub Road Access).
+* **SHAP Waterfall Reconciliation:** `MMR Base ₹9,793` + `7 Grouped Buckets` = **`₹16,364/sqft`** (matches `fair_q50_sqft` to the exact rupee, anchored by `+₹2,737/sqft` from Job-Hub Road Access).
 * **LOPO Project Attribution:** Separates **Organic Build-Out** (`physical_only_rerating_3y_pct`) from **Joint 2026–2029 Infra Lift** and individual project slippage (e.g., `METRO_L4_4A` at `3.94 km` / `Majiwada`, `METRO_L5_P1` at `4.20 km` / `Balkum Naka`).
-* **Top Physical Comp:** **Airoli (`87608b509ffffff`)** — `81.7%` physical similarity, `2.43 km` away, `₹15,620/sqft` fair value.
+* **Top Physical Comp:** **Airoli (`87608b509ffffff`)** — `81.7%` physical similarity, `2.43 km` away, `₹15,819/sqft` fair value.
 * **Deal Calculator Statutory Rules (FY 2026–27 Outer-MMR):**
   * **Stamp Duty:** `7%` Male / Joint (M+F) (5% base + 1% Metro Cess + 1% municipal surcharge/LBT); `6%` Sole Female / Two Women.
   * **Registration:** `1%` capped at `₹30,000` above `₹30L`.
   * **GST:** `0%` Ready-to-move (OC), `1%` Affordable UC (`≤ 60 sq.m / 645.83 sq.ft.` and `≤ ₹45L`), `5%` Standard UC.
+  * **Provenance:** FY 2026–27 statutory rates are implemented constants in `src/api/main.py` (`deal_calculator`); they are not legal advice and have not been checked against a gazette notification—confirm with current Maharashtra IGR/state rules before production use.
   * **Financing Default:** `8.75%` floating home loan (post-Dec 2026 RBI 6.00% repo baseline), `15%` net rental maintenance/vacancy haircut, bisection-solved 36-month levered & unlevered Net IRR across `base_2029`, `infra_delayed`, `downside_cqr10`, and `upside_cqr90`.
 
 </details>
@@ -460,7 +463,7 @@ flowchart LR
 
     PIPE --> DRIFT["2. Drift & Health Audit<br/>Append snapshot metrics to<br/>artifacts/monitoring/drift_log.csv"]
 
-    DRIFT --> GATES{"3. Automated Promotion Gates<br/>• Live MdAPE <= 12.5%<br/>• CQR Cov@80% in [0.75, 0.88]<br/>• abs(Bounce) < 0.15<br/>• Partial rho > 0.25<br/>• hex_count == 209<br/>• pytest 19/19 PASS"}
+    DRIFT --> GATES{"3. Automated Promotion Gates<br/>• Live MdAPE <= 12.5%<br/>• Live & OOS CQR Cov@80% in [0.75, 0.88]<br/>• abs(Bounce) < 0.15 (strict & full)<br/>• Partial rho > 0.25 (strict & full)<br/>• hex_count == 209<br/>• pytest 19/19 PASS"}
 
     GATES -->|"ANY FAIL"| BLOCK["Promotion BLOCKED (exit 1)<br/>Champion stays active"]
     GATES -->|"ALL PASS"| SNAP["4. Versioned Snapshot<br/>artifacts/releases/{quarter}_{ts}/<br/>(Rollback archive, gitignored)"]
@@ -511,15 +514,15 @@ sequenceDiagram
 # Audited Benchmarks
 
 > [!IMPORTANT]
-> **Keep validation regimes separate:** Spatial Out-of-Hex CV (`9.12%` MdAPE) measures pricing an unseen hex *today* given current market conditions. Strict Temporal OOS (`11.69%` MdAPE) measures generalizing *forward in time* across an unseen property portal.
+> **Keep validation regimes separate:** Spatial Out-of-Hex CV (`10.42%` MdAPE, cross-conformal OOS coverage `81.25%`) measures pricing an unseen hex *today* given current market conditions. Strict Temporal OOS (`10.56%` MdAPE) measures generalizing *forward in time* across an unseen property portal.
 
 ### Headline Scorecard
 
 | Module & Validation Regime | Winning Model | Key Verified Metrics |
 | :--- | :--- | :--- |
-| **Current Fair Value — Live Spatial OOH (`2026Q3`, `n=128`)** | **`E3` + CQR** (`q_hat=+0.0278`) | **R² `0.8272`** \| **MdAPE `9.12%`** \| **Hit@±15% `70.3%`** \| **Spearman `0.9000`** \| **Cov@80% `82.03%`** |
-| **Current Fair Value — Strict Temporal OOS (`<=2024Q2 → 2026Q3`)** | **`E3` + CQR** | **R² `0.7321`** \| **MdAPE `11.69%`** \| **Hit@±15% `65.6%`** \| **Spearman `0.9102`** \| **Within `0.5168`** \| **Cov@80% `84.38%`** |
-| **Physical Boom Forecast — Blind 4Y (`2022Q3 → 2026Q3`, `209` hexes)** | Stage 1 `CatBoost` | **Spearman `+0.557`** \| **Top-25% AUC `0.780`** \| **Top-20 Precision `75.0%`** (~3× lift) |
+| **Current Fair Value — Live Spatial OOH (`2026Q3`, `n=128`)** | **`E3` + CQR** (`q_hat=+0.0385`) | **R² `0.8335`** \| **MdAPE `10.42%`** \| **Hit@±15% `71.9%`** \| **Spearman `0.9042`** \| **OOS Cov@80% `81.25%`** |
+| **Current Fair Value — Strict Temporal OOS (`<=2024Q2 → 2026Q3`)** | **`E3` + CQR** | **R² `0.7407`** \| **MdAPE `10.56%`** \| **Hit@±15% `66.4%`** \| **Spearman `0.9052`** \| **Within `0.5146`** \| **Cov@80% `85.16%`** |
+| **Physical Boom Forecast — Stage 1 OOS (`8Q` & `12Q`)** | Stage 1 `CatBoost` (`B4`) | **8Q (`n=1,672`):** Spearman `+0.4998` \| AUC `0.7412` \| Top-20 Precision `56.2%` (2.25× lift) · **12Q (`n=836`):** Spearman `+0.3952` \| AUC `0.7039` \| Top-20 Precision `61.3%` (2.45× lift) |
 | **Price Re-Rating — Blind 4Y (`STRICT`, `exact_both`, `n=59`)** | **OOH Trees v2.2** | **All `+0.3317`** \| **Partial(`\|logP22`) `+0.3645`** \| **Bounce `-0.0099`** \| **Spread `+23.6pp`** \| **BeatMed `79%`** |
 | **Causal Uplift & Risk — Phase 5 DML** | Orthogonal DML | **`-10 min` commute `+6.63%`** ($p < 0.0001$) \| **Open ≤3 km `+12.26%`** ($p=0.021$) vs **UC ≤4 km `+4.30%`** ($p=0.380$) \| **Flood $p=0.98$ / Delay $p=0.91$** |
 
@@ -536,8 +539,8 @@ sequenceDiagram
 | `A3_catboost_geo_phys_pca` | 54 | 0.8273 | **0.4376** | **0.5856** | 15.10% | 49.5% | 0.7556 | 0.5411 |
 | `A4_catboost_pure_phys_pca` | 51 | 0.8094 | 0.3551 | 0.5426 | 15.22% | 48.2% | 0.7588 | 0.6178 |
 | `A5_ablation_no_infra_pca` | 34 | 0.7340 | 0.2131 | 0.4434 | 17.66% | 44.7% | 0.7556 | 0.7183 |
-| `G1_st_gatv2_pure_phys` | 51 | 0.8023 | 0.3343 | 0.5153 | 15.97% | 47.6% | 0.6495 | 0.5313 |
-| **`E3_ensemble_gatv2_catboost`** | **51** | **0.8327** | **0.3799** | **0.5833** | **14.58%** | **52.1%** | **0.7299** | **0.5745** |
+| `G1_st_gatv2_pure_phys` | 51 | 0.8008 | 0.3377 | 0.5068 | 16.12% | 48.2% | 0.6881 | 0.5502 |
+| **`E3_ensemble_gatv2_catboost`** | **51** | **0.8287** | **0.3904** | **0.5838** | **13.47%** | **54.7%** | **0.7363** | **0.5840** |
 
 #### Strict Temporal OOS — `2026Q3` Square Yards Fold (`n=128`)
 
@@ -547,8 +550,8 @@ sequenceDiagram
 | `A1_ridge_pure_phys_pca` | 0.8568 | 0.4250 | -0.2990 | 40.43% | 15.6% | 0.4844 |
 | `A2_lgbm_pure_phys_pca` | 0.8928 | 0.3803 | 0.6087 | 15.94% | 46.9% | 0.8516 |
 | `A4_catboost_pure_phys_pca` | 0.8948 | 0.4432 | 0.6150 | 15.92% | 46.1% | 0.8125 |
-| `G1_st_gatv2_pure_phys` | 0.8883 | 0.4246 | **0.7471** | 11.70% | 63.3% | 0.8359 |
-| **`E3_ensemble_gatv2_catboost`** | **0.9102** | **0.5168** | **0.7321** | **11.69%** | **65.6%** | **0.8438** |
+| `G1_st_gatv2_pure_phys` | 0.8726 | 0.4058 | **0.7310** | 11.33% | 60.2% | 0.8750 |
+| **`E3_ensemble_gatv2_catboost`** | **0.9052** | **0.5146** | **0.7407** | **10.56%** | **66.4%** | **0.8516** |
 
 #### Leave-One-Corridor-Out (`LOCO → 2026Q3` `CatBoost_PurePhys`)
 
@@ -578,13 +581,13 @@ sequenceDiagram
 
 | Corridor | Median Ask (₹/sqft) | Median Fair (₹/sqft) | Median 3Y Re-Rating | Avg Commute Gain (min) |
 | :--- | :---: | :---: | :---: | :---: |
-| **Bhiwandi** | ₹7,979 | ₹8,814 | **+18.15%** | 7.54 |
-| **Kalyan–Dombivli** | ₹8,200 | ₹8,308 | **+16.20%** | 5.57 |
-| **Mira–Bhayandar** | ₹12,588 | ₹12,168 | **+13.23%** | 6.42 |
-| **Thane** | ₹17,168 | ₹15,706 | +9.10% | **9.49** |
-| **Vasai–Virar** | ₹8,025 | ₹8,148 | +4.13% | 1.50 |
-| **Navi Mumbai** | ₹16,477 | ₹14,853 | +3.47% | 5.47 |
-| **Panvel** | ₹9,745 | ₹9,303 | +2.31% | 2.43 |
+| **Bhiwandi** | ₹7,979 | ₹8,800 | **+18.15%** | 7.54 |
+| **Kalyan–Dombivli** | ₹8,200 | ₹8,221 | **+16.20%** | 5.57 |
+| **Mira–Bhayandar** | ₹12,588 | ₹12,106 | **+13.23%** | 6.42 |
+| **Thane** | ₹17,168 | ₹15,975 | +9.10% | **9.49** |
+| **Vasai–Virar** | ₹8,025 | ₹8,011 | +4.13% | 1.50 |
+| **Navi Mumbai** | ₹16,477 | ₹14,932 | +3.47% | 5.47 |
+| **Panvel** | ₹9,745 | ₹9,102 | +2.31% | 2.43 |
 
 </details>
 
@@ -615,6 +618,7 @@ sequenceDiagram
 ## Known Technical Scope Limits
 
 * **Single historical macro cycle:** Return backtesting spans one 4-year cycle (`2022Q3 → 2026Q3`, `n=59` strict exact-hex pairs) using cross-portal asking prices rather than registered deed transactions.
+* **Bhiwandi basis fallback:** Bhiwandi has `< 3` matched portal hexes in the calibration intersection, so `build_real_market.py` uses the MMR-wide matched-hex portal ratio to keep the carpet-vs-SBU basis consistent; its level is less independently anchored than other corridors.
 * **3–4 year horizon:** The double-blind 2-year check (`2024Q2 → 2026Q3`, `n=127`) drops to `Partial(|logP24) = +0.1284` for Trees (`-0.1257` for GATv2), confirming short-term returns are dominated by listing noise.
 * **Corridor/catchment selector:** Return Rank IC is stronger across corridors and transit catchments (`+0.3645` partial) than strictly within one corridor (`+0.0857` strict / `+0.2131` with OSM/OSRM). Within-corridor selection in the live API pairs `E3` Value Gap with flood and RERA delay filters.
 
@@ -698,8 +702,8 @@ uv run python src/pipelines/retrain_and_promote.py --skip-train
 <summary><b>2. Contract Tests & FastAPI Server</b></summary>
 
 ```powershell
-# Run all 19 automated backend, SHAP, deal-tax, matchmaker & zero-bounce tests
-uv run pytest tests/test_api.py -v
+# Run all 19 backend contract tests plus the 5 artifact/doc parity checks (24 total)
+uv run pytest tests/test_api.py tests/test_artifact_parity.py -v
 
 # Start FastAPI server (Interactive Swagger UI: [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs))
 uv run uvicorn src.api.main:app --reload --port 8000
@@ -743,7 +747,7 @@ All endpoints live in `src/api/main.py` and enforce strict finite RFC-8259 JSON 
 | `GET /health` | Service status, version, 8 artifact load checks, hex count (`209`) | — |
 | `GET /api/v1/benchmarks` | Audited CSV tables for Phase 2/4 AVM, Phase 5 DML, and Boom v2.2 | — |
 | `GET /api/v1/corridors/summary` | Corridor-level medians, yields, commute gains, CATE uplift | — |
-| `GET /api/v1/infrastructure` | All 61 milestones across 14 MMR projects with timelines | — |
+| `GET /api/v1/infrastructure` | All 61 milestones across 14 MMR projects with timelines — machine-facing tabular JSON counterpart to `/geojson` (frontend map consumes `/geojson`) | — |
 | `GET /api/v1/infrastructure/geojson` | GeoJSON `FeatureCollection` of project `LineString` tracks + 61 station `Point`s | `status=OPEN\|CATALYST_2026_2029\|PIPELINE_POST_2029`, `mode` |
 | `GET /api/v1/hexes` | Filtered, sortable list of MMR H3 hexes | `corridor`, `segment`, `tier`, `exclude_high_flood`, `unpriced_catalyst_only`, `max_price_sqft`, `max_flood_risk`, `sort_by`, `descending`, `limit` |
 | `GET /api/v1/hexes/geojson` | GeoJSON `FeatureCollection` of all 209 H3 polygons | `corridor` |
@@ -766,19 +770,20 @@ All endpoints live in `src/api/main.py` and enforce strict finite RFC-8259 JSON 
 | Method & Path | Purpose | Key Params / Headers |
 | :--- | :--- | :--- |
 | `GET /api/v1/monitoring/status` | Active release manifest, live OOH MdAPE & CQR coverage, recent drift log | — |
-| `POST /api/v1/admin/reload` | Token-protected zero-downtime in-memory artifact reload | Header: `X-Admin-Token` (env `URBANALPHA_ADMIN_TOKEN`, default `dev-reload-token`) |
+| `POST /api/v1/admin/reload` | Token-protected zero-downtime in-memory artifact reload | Header: `X-Admin-Token` (required env `URBANALPHA_ADMIN_TOKEN`; fails closed with `503` when unset, `401` on mismatch) |
 
 ---
 
 ## Verification Checklist
 
-- [x] Zero-price physical AVM (`E3`: ST-GATv2 + CatBoost + Hex-Grouped CQR)
+- [x] Zero-portal/listing-price physical AVM (`E3`: ST-GATv2 + CatBoost + Hex-Grouped CQR; two lagged official macro indices, no listing prices)
 - [x] OSM civic POIs (`7,885`), barrier-aware OSRM commutes, and 14-project / 61-milestone infra graph
 - [x] Zero-bounce Boom Engine v2.2 audit (`kill_test_boom_v2.py`) and Phase 5 DML causal checks
 - [x] Precomputed explainability bundle (`export_explainability.py`: Grouped TreeSHAP, LOPO delays, top-3 comps, auto-theses)
 - [x] Unified FastAPI `v2.2.0` backend (`17` endpoints: GeoJSON hexes & infra corridors, FY 2026–27 Deal/IRR calculator, buyer matchmaker, search, compare, stress-test, monitoring & hot reload)
 - [x] Gated Continuous Retraining & atomic release promoter (`src/pipelines/retrain_and_promote.py`) with Release #1 promoted
 - [x] `pytest tests/test_api.py` — `19/19` passing (incl. exact SHAP reconciliation, tax rules, auth, and zero-bounce guardrail)
-- [ ] Interactive React + TypeScript + MapLibre GL / deck.gl H3 dashboard (4 lenses, infra corridors, arc spillovers, SHAP + delay drawer, deal calculator, matchmaker wizard, audit view)
+- [x] `pytest tests/test_artifact_parity.py` — 209/209 SHAP reconciliation, zero non-finite/quantile crossings, cross-conformal OOS CQR, README/facts.ts/CSV/release parity
+- [x] Interactive React + TypeScript + MapLibre GL / deck.gl H3 6-view workspace (Map, Screener, Dossier, Matchmaker, Compare, Audit)
 - [ ] Docker Compose packaging (`api` + `frontend`)
 - [ ] **v3 Data Upgrades:** IGR Maharashtra Index-II registered deed prices, unit-level MahaRERA sales absorption, MMRDA/CIDCO/NAINA zoning & TOD FSI overlays, multi-cycle (`2016–2026`) price history

@@ -158,6 +158,7 @@ def test_benchmarks_and_zero_bounce_guardrail(client):
         "phase2_tabular_avm",
         "phase4_gatv2_head_to_head",
         "phase5_causal_uplift",
+        "phase5_causal_cate_by_corridor",
         "boom_stage1_physical_oos",
         "boom_v2_mitigated_4y_backtest",
     ):
@@ -206,6 +207,23 @@ def test_stress_test_single_and_invalid_project(client):
 
     r_bad = client.get(f"/api/v1/hex/{top_hex}/stress-test?delay_projects=FAKE_PROJECT_99")
     assert r_bad.status_code == 400
+
+    # Empty delay list must equal baseline exactly
+    r_base = client.get(f"/api/v1/hex/{top_hex}/stress-test")
+    assert r_base.status_code == 200
+    base_data = parse_strict_json(r_base)
+    assert base_data["delayed_projects"] == []
+    assert base_data["stressed"] == base_data["baseline"]
+
+    # Delaying every 2026-2029 opening project must collapse to physical-only re-rating
+    pids = [p["project_id"] for p in base_data["available_opening_projects"]]
+    assert len(pids) == 7
+    r_all = client.get(f"/api/v1/hex/{top_hex}/stress-test?delay_projects={','.join(pids)}")
+    assert r_all.status_code == 200
+    all_data = parse_strict_json(r_all)
+    dossier = parse_strict_json(client.get(f"/api/v1/hex/{top_hex}"))
+    phys_only = dossier["explainability"]["catalyst_attribution"]["physical_only_rerating_3y_pct"]
+    assert all_data["stressed"]["rerating_3y_pct"] == pytest.approx(round(phys_only, 2), abs=0.01)
 
 
 def test_search_locality_and_corridor(client):
@@ -313,16 +331,22 @@ def test_recommend_matchmaker_constraints(client):
         assert len(rec["match_reasons"]) >= 3
 
 
-def test_monitoring_status_and_admin_reload_auth(client):
+def test_monitoring_status_and_admin_reload_auth(client, monkeypatch):
     r_mon = client.get("/api/v1/monitoring/status")
     assert r_mon.status_code == 200
     mon = parse_strict_json(r_mon)
     assert mon["live_snapshot_health"]["total_hexes"] == 209
     assert mon["live_snapshot_health"]["explainability_loaded"] is True
 
+    # Fail closed when admin token is not configured
+    monkeypatch.delenv("URBANALPHA_ADMIN_TOKEN", raising=False)
+    r_unset = client.post("/api/v1/admin/reload", headers={"X-Admin-Token": "anything"})
+    assert r_unset.status_code == 503
+
+    monkeypatch.setenv("URBANALPHA_ADMIN_TOKEN", "test-secret-token")
     assert client.post("/api/v1/admin/reload").status_code == 401
     assert client.post("/api/v1/admin/reload", headers={"X-Admin-Token": "wrong"}).status_code == 401
 
-    r_ok = client.post("/api/v1/admin/reload", headers={"X-Admin-Token": "dev-reload-token"})
+    r_ok = client.post("/api/v1/admin/reload", headers={"X-Admin-Token": "test-secret-token"})
     assert r_ok.status_code == 200
     assert parse_strict_json(r_ok)["status"] == "reloaded"

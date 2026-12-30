@@ -41,15 +41,24 @@ const CAMERA: Record<Exclude<Scene, 'off'>, { center: [number, number]; zoom: nu
   cta: { center: [72.99, 19.17], zoom: 9.6, pitch: 55, bearing: 30 },
 };
 
+/** Basemap palette documented in design.md §2 (no blue/purple). */
+const BASEMAP = {
+  background: '#0E1411',
+  water: '#0A2723',
+  green: '#131F17',
+  roads: '#34423A',
+  rail: '#55665B',
+} as const;
+
 const STYLE: maplibregl.StyleSpecification = {
   version: 8,
   sources: { omt: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' } },
   layers: [
-    { id: 'bg', type: 'background', paint: { 'background-color': '#0E1411' } },
-    { id: 'water', type: 'fill', source: 'omt', 'source-layer': 'water', paint: { 'fill-color': '#0A2723' } },
-    { id: 'green', type: 'fill', source: 'omt', 'source-layer': 'landcover', paint: { 'fill-color': '#131F17' } },
-    { id: 'roads', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: ['in', ['get', 'class'], ['literal', ['motorway', 'trunk', 'primary', 'secondary']]], paint: { 'line-color': '#34423A', 'line-width': 0.8 } },
-    { id: 'rail', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: ['==', ['get', 'class'], 'rail'], paint: { 'line-color': '#55665B', 'line-width': 0.7, 'line-dasharray': [3, 2] } },
+    { id: 'bg', type: 'background', paint: { 'background-color': BASEMAP.background } },
+    { id: 'water', type: 'fill', source: 'omt', 'source-layer': 'water', paint: { 'fill-color': BASEMAP.water } },
+    { id: 'green', type: 'fill', source: 'omt', 'source-layer': 'landcover', paint: { 'fill-color': BASEMAP.green } },
+    { id: 'roads', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: ['in', ['get', 'class'], ['literal', ['motorway', 'trunk', 'primary', 'secondary']]], paint: { 'line-color': BASEMAP.roads, 'line-width': 0.8 } },
+    { id: 'rail', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: ['==', ['get', 'class'], 'rail'], paint: { 'line-color': BASEMAP.rail, 'line-width': 0.7, 'line-dasharray': [3, 2] } },
   ],
 };
 
@@ -183,8 +192,6 @@ export default function MapStage({ data }: { data: Dataset }) {
     if (!overlay.current) return;
     const still = reducedMotion();
     const mobile = isMobile();
-    let frame = 0;
-    let last = 0;
     const start = performance.now();
     const allProjects = liveProjects ?? PROJECTS;
     const project = allProjects.find((p) => p.id === stage.project);
@@ -203,10 +210,7 @@ export default function MapStage({ data }: { data: Dataset }) {
       el.textContent = `${object.label}\nFair ${inr(object.q50)}  Ask ${inr(object.obs)}\nGap ${pct(object.gap)}  3-yr ${pct(object.rerate)}`;
     };
 
-    const draw = (now: number) => {
-      frame = requestAnimationFrame(draw);
-      if (now - last < 33) return;
-      last = now;
+    const apply = (now: number) => {
       if (stage.scene === 'off' || document.hidden) return;
       if (data.hexes.length) reveal.current = still ? 1 : Math.min(1, reveal.current + 0.012);
       const t = still ? 0.5 : Math.max(0, now - start) / 1000;
@@ -254,7 +258,7 @@ export default function MapStage({ data }: { data: Dataset }) {
           }),
           new ScatterplotLayer<{ at: [number, number] }>({
             id: 'particles',
-            data: showRoutes && !mobile ? routes.flatMap((p, i) => [0, 0.33, 0.66].map((o) => ({ at: along(p.path, (t * 0.22 + o + i * 0.13) % 1) }))) : [],
+            data: showRoutes && !mobile && !still ? routes.flatMap((p, i) => [0, 0.33, 0.66].map((o) => ({ at: along(p.path, (t * 0.22 + o + i * 0.13) % 1) }))) : [],
             getPosition: (d) => d.at, getRadius: 3, radiusUnits: 'pixels', getFillColor: [...C.bone, 255] as RGBA,
           }),
           new ScatterplotLayer<(typeof HUBS)[number]>({
@@ -292,14 +296,32 @@ export default function MapStage({ data }: { data: Dataset }) {
         ],
       });
     };
+
+    if (still) {
+      apply(start);
+      return;
+    }
+    let frame = 0;
+    let last = 0;
+    const draw = (now: number) => {
+      frame = requestAnimationFrame(draw);
+      if (now - last < 33) return;
+      last = now;
+      apply(now);
+    };
     frame = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(frame);
   }, [data, stage, spill, focus, liveProjects]);
 
   return (
-    <div className={`mapstage mapstage--${stage.scene}`} style={{ visibility: stage.scene === 'off' ? 'hidden' : 'visible' }}>
-      <div ref={host} className="mapstage__canvas" role="img" aria-label="Map of hexagonal neighbourhoods across the Mumbai Metropolitan Region" />
-      <div ref={tip} className="maptip" />
+    <div
+      className={`mapstage mapstage--${stage.scene}`}
+      style={{ visibility: stage.scene === 'off' ? 'hidden' : 'visible' }}
+      role="region"
+      aria-label="Interactive map of hexagonal neighbourhoods across the Mumbai Metropolitan Region"
+    >
+      <div ref={host} className="mapstage__canvas" />
+      <div ref={tip} className="maptip" role="status" aria-live="polite" />
       {failed && <p className="mapstage__fail">This browser could not start WebGL, so the map is unavailable.</p>}
     </div>
   );

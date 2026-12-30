@@ -423,7 +423,8 @@ def calibrate_cross_portal_snapshots(snaps: pd.DataFrame, official_idx: pd.DataF
 
                 official_ratio = idx_map[(corr, q)] / idx_map[(corr, "2024Q2")]
                 # Fallback when a single corridor has < 3 matched hexes (e.g., Bhiwandi):
-                # use the MMR-wide matched-hex portal ratio so carpet-vs-SBU basis stays consistent
+                # use the MMR-wide matched-hex portal ratio so carpet-vs-SBU basis stays consistent.
+                # Documented in README Known Technical Scope Limits (less independently anchored level).
                 if len(common_exact) >= 3:
                     raw_portal_ratio = float(
                         (sub.loc[common_exact, "raw_price_sqft"] / base_24.loc[common_exact, "raw_price_sqft"]).median()

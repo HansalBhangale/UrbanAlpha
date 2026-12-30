@@ -49,6 +49,8 @@ export function MatchmakerPage() {
   const [res, setRes] = useState<RecommendResponse | null>(null);
   const [busy, setBusy] = useState(true);
   const [err, setErr] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [totalHexes, setTotalHexes] = useState<number | null>(null);
   const compareIds = useCompareIds();
 
   const activeHub = WORK_HUBS.find((h) => h.id === form.work_hub)!;
@@ -57,6 +59,14 @@ export function MatchmakerPage() {
   useEffect(() => {
     setStage({ scene: 'infra', project: null });
     return () => setMapFocus({ highlightIds: [], hubTarget: null, focusCenter: null, focusZoom: null, clickOpensDossier: false });
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    platformApi.health()
+      .then((h) => { if (alive) setTotalHexes(h.hex_count); })
+      .catch(() => undefined);
+    return () => { alive = false; };
   }, []);
 
   // Debounced live POST /api/v1/recommend + MapStage hub-arc synchronization
@@ -81,19 +91,21 @@ export function MatchmakerPage() {
         .finally(() => alive && setBusy(false));
     }, 180);
     return () => { alive = false; clearTimeout(t); };
-  }, [form, activeHub.at]);
+  }, [form, activeHub.at, attempt]);
 
-  const poolPct = res ? Math.max(4, (res.pool_checked / 209) * 100) : 60;
-  const strictPct = res ? Math.max(res.strict_matches > 0 ? 4 : 0, (res.strict_matches / 209) * 100) : 12;
-  const shownPct = res ? Math.max(res.recommendations.length > 0 ? 4 : 0, (res.recommendations.length / 209) * 100) : 6;
+  const gridTotal = totalHexes ?? res?.pool_checked ?? 0;
+  const scale = (n: number, min: number) => (gridTotal > 0 ? Math.max(min, (n / gridTotal) * 100) : 0);
+  const poolPct = res ? scale(res.pool_checked, 4) : 60;
+  const strictPct = res ? scale(res.strict_matches, res.strict_matches > 0 ? 4 : 0) : 12;
+  const shownPct = res ? scale(res.recommendations.length, res.recommendations.length > 0 ? 4 : 0) : 6;
 
   return (
     <div className="page">
       {/* 1. Map-backed Matchmaker Hero (arcs connect matched cells to chosen job hub) */}
       <section className="pagehero onmap">
         <div className="panel pagehero__card pagehero__card--wide">
-          <p className="eyebrow num">SUBURB MATCHMAKER · REAL OSRM DRIVE TIMES</p>
-          <Split as="h1" text="Filter 209 cells down to your shortlist." />
+          <p className="eyebrow num">SUBURB MATCHMAKER · OSRM-DERIVED, CONGESTION-ADJUSTED DRIVE TIMES</p>
+          <Split as="h1" text={gridTotal ? `Filter ${gridTotal} cells down to your shortlist.` : 'Filter the grid down to your shortlist.'} />
           <p className="lede">
             Set your rupee budget, minimum carpet area, office hub commute cap and risk tolerance. Matched hexagons light up on the map with live arcs to your workplace hub.
           </p>
@@ -103,7 +115,7 @@ export function MatchmakerPage() {
             <div className="funnel__row">
               <span>MMR H3 grid</span>
               <div className="funnel__track"><span className="funnel__bar funnel__bar--slate" style={{ width: '100%' }} /></div>
-              <b className="num">209</b>
+              <b className="num">{gridTotal || '—'}</b>
             </div>
             <div className="funnel__row">
               <span>Segment pool</span>
@@ -229,7 +241,17 @@ export function MatchmakerPage() {
           </form>
 
           <div className="matchresults" aria-busy={busy}>
-            {err && <p className="empty">Matchmaker error: {err}</p>}
+            {err && (
+              <p className="empty">
+                Matchmaker error: {err}.{' '}
+                <button type="button" className="link" onClick={() => setAttempt((a) => a + 1)}>Retry</button>
+              </p>
+            )}
+            {res?.relaxed_fallback && (
+              <p className="matchnotice num" role="status">
+                <span className="tag tag--moderate num">RELAXED FALLBACK</span> Strict caps matched 0 cells; showing nearest relaxed matches.
+              </p>
+            )}
             {res?.note && <p className="matchnotice num">{res.note}</p>}
             {!err && !busy && res && res.recommendations.length === 0 && (
               <p className="empty">No cells fit these caps. Raise your budget or commute ceiling slightly.</p>

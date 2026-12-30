@@ -170,6 +170,7 @@ export function Network() {
             </li>
           ))}
         </ul>
+        <p className="source">Source: 14 tracked MMR infrastructure projects. Map alignments come from FastAPI GET /api/v1/infrastructure/geojson when live, otherwise schematic facts.ts paths. Dates are planned, not confirmed openings.</p>
       </div>
     </section>
   );

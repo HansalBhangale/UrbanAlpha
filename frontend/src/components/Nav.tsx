@@ -20,6 +20,7 @@ export function Nav() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [q, setQ] = useState('');
   const [hits, setHits] = useState<SearchHit[]>([]);
+  const [searchErr, setSearchErr] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const { scrollYProgress } = useScroll();
   const bar = useSpring(scrollYProgress, { stiffness: 200, damping: 40 });
@@ -34,13 +35,22 @@ export function Nav() {
   useEffect(() => {
     if (q.trim().length < 2) {
       setHits([]);
+      setSearchErr(null);
       return;
     }
     let alive = true;
     const t = window.setTimeout(() => {
       platformApi.search(q.trim(), 6)
-        .then((r) => alive && setHits(r.results))
-        .catch(() => alive && setHits([]));
+        .then((r) => {
+          if (!alive) return;
+          setHits(r.results);
+          setSearchErr(null);
+        })
+        .catch((e) => {
+          if (!alive) return;
+          setHits([]);
+          setSearchErr(e instanceof Error ? e.message : 'Search unavailable');
+        });
     }, 150);
     return () => { alive = false; clearTimeout(t); };
   }, [q]);
@@ -84,7 +94,7 @@ export function Nav() {
             onChange={(e) => { setQ(e.target.value); setSearchOpen(true); }}
           />
           <AnimatePresence>
-            {searchOpen && hits.length > 0 && (
+            {searchOpen && (hits.length > 0 || searchErr) && (
               <motion.ul
                 className="navsearch__list"
                 initial={{ opacity: 0, y: -6 }}
@@ -92,9 +102,11 @@ export function Nav() {
                 exit={{ opacity: 0, y: -6 }}
                 transition={{ duration: 0.18 }}
               >
-                {hits.map((h) => (
+                {searchErr && !hits.length ? (
+                  <li className="navsearch__err" role="status">Search error: {searchErr}</li>
+                ) : hits.map((h) => (
                   <li key={h.h3_id}>
-                    <button type="button" onMouseDown={() => pickHit(h)}>
+                    <button type="button" onClick={() => pickHit(h)} onMouseDown={(e) => e.preventDefault()}>
                       <span>{h.locality_label}<small>{fmtCorridor(h.corridor)}</small></span>
                       <b className="num">{fmtInr(h.fair_q50_sqft)}</b>
                     </button>
@@ -109,7 +121,7 @@ export function Nav() {
           <button className="btn btn--sm" aria-expanded={menuOpen} onClick={() => setMenuOpen((o) => !o)}>Menu</button>
           <AnimatePresence>
             {menuOpen && (
-              <motion.ul initial="hide" animate="show" exit="hide" variants={{ show: { opacity: 1, y: 0, transition: { staggerChildren: 0.04 } }, hide: { opacity: 0, y: -8 } }}>
+              <motion.ul initial="hide" animate="show" exit="hide" variants={{ show: { opacity: 1, y: 0, transition: { staggerChildren: 0.05 } }, hide: { opacity: 0, y: -8 } }}>
                 {NAV_PAGES.map((p) => (
                   <motion.li key={p.page} variants={{ show: { opacity: 1, x: 0 }, hide: { opacity: 0, x: -10 } }}>
                     <a href={`#${p.path}`} onClick={() => setMenuOpen(false)}>{p.label}</a>

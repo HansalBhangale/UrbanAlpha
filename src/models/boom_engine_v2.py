@@ -35,7 +35,8 @@ from src.models.boom_engine import (
 )
 
 
-# Hub-specific impact multipliers per MMR infrastructure project (14 projects total)
+# Hub-specific impact multipliers per MMR infrastructure project (14 projects total).
+# Hand-specified analyst priors, not estimated parameters; documented in README §4–§5.
 PROJECT_HUB_WEIGHTS = {
     "NM_METRO_L1":           {"bkc": 0.15, "thane_wagle": 0.15, "airoli": 0.40, "belapur": 1.00, "nmia": 0.80, "lower_parel": 0.10},
     "ATAL_SETU_MTHL":        {"bkc": 0.85, "thane_wagle": 0.05, "airoli": 0.10, "belapur": 0.25, "nmia": 0.60, "lower_parel": 1.00},
@@ -759,6 +760,7 @@ def run_boom_v2(args):
         + 0.20 * (liq_v ** 1.5)
         + 0.08 * live_out["supply_pressure_index"].fillna(0.0).rank(pct=True)
     )
+    # Hand-specified structural ranking prior (fixed weights, not fitted); documented in README scoring formulas.
     live_out["next_boom_v2_score"] = np.round(
         0.55 * pd.Series(live_out["ooh_rerating_3y_pct"]).rank(pct=True)
         + 0.25 * demand_pull_29

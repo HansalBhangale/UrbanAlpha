@@ -33,9 +33,10 @@ def load_config(path: str = "configs/config.yaml") -> dict:
 
 def get_physical_feature_groups(panel: pd.DataFrame) -> dict[str, list[str]]:
     """
-    Compact, orthogonal ZERO-PRICE physical feature groups (50 features incl. 6 Sat-PCA).
-    Replaces straight-line hub times with barrier-aware OSRM road times and keeps
-    composite OSM civic/commercial indices to prevent small-sample tree dilution.
+    Compact, orthogonal physical feature groups (50 features incl. 6 Sat-PCA) with zero
+    portal/listing prices as inputs; `official_index_lag1` and `official_yoy_lag1` are two
+    lagged official macro indices. Replaces straight-line hub times with barrier-aware OSRM
+    road times and keeps composite OSM civic/commercial indices to prevent small-sample tree dilution.
     """
     geo_id = ["corridor", "lat", "lon"]
     demo_rera = [
@@ -290,7 +291,7 @@ def run_avm_benchmarks():
         ("A5_ablation_no_infra_pca", "catboost", no_infra_base, True),
     ]
 
-    print("=== URBAN ALPHA Phase 2: ZERO-PRICE PHYSICAL AVM + HEX-GROUPED CQR ===")
+    print("=== URBAN ALPHA Phase 2: ZERO-LISTING-PRICE PHYSICAL AVM (2 LAGGED MACRO INDICES) + HEX-GROUPED CQR ===")
     for fname, tr_qs, te_q in folds:
         n_tr = int(avm_df["quarter"].isin(tr_qs).sum())
         n_te = int((avm_df["quarter"] == te_q).sum())

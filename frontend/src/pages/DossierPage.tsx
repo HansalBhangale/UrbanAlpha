@@ -127,10 +127,13 @@ export function DossierPage({ h3Id }: { h3Id: string | null }) {
   const [dossier, setDossier] = useState<HexDossierResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
+  const [dossierAttempt, setDossierAttempt] = useState(0);
 
   // M22 Stress-Test state
   const [delayed, setDelayed] = useState<string[]>([]);
   const [stress, setStress] = useState<StressTestResponse | null>(null);
+  const [stressErr, setStressErr] = useState<string | null>(null);
+  const [stressAttempt, setStressAttempt] = useState(0);
 
   // M23 Deal Calculator state
   const [dealIn, setDealIn] = useState<DealCalcRequest>({
@@ -144,7 +147,9 @@ export function DossierPage({ h3Id }: { h3Id: string | null }) {
     delay_projects: [],
   });
   const [dealOut, setDealOut] = useState<DealCalcResponse | null>(null);
+  const [dealErr, setDealErr] = useState<string | null>(null);
   const [dealBusy, setDealBusy] = useState(false);
+  const [dealAttempt, setDealAttempt] = useState(0);
 
   const compareIds = useCompareIds();
 
@@ -166,7 +171,7 @@ export function DossierPage({ h3Id }: { h3Id: string | null }) {
         setErr(e instanceof Error ? e.message : 'API offline');
         setLoading(false);
       });
-  }, [h3Id]);
+  }, [h3Id, dossierAttempt]);
 
   // Fetch dossier & sync MapStage
   useEffect(() => {
@@ -196,17 +201,26 @@ export function DossierPage({ h3Id }: { h3Id: string | null }) {
       .catch((e) => alive && setErr(e instanceof Error ? e.message : 'Failed to load dossier'))
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
-  }, [activeId]);
+  }, [activeId, dossierAttempt]);
 
   // Live LOPO stress test whenever delayed projects toggle
   useEffect(() => {
     if (!activeId) return;
     let alive = true;
+    setStressErr(null);
     platformApi.stressTest(activeId, delayed)
-      .then((r) => alive && setStress(r))
-      .catch(() => undefined);
+      .then((r) => {
+        if (!alive) return;
+        setStress(r);
+        setStressErr(null);
+      })
+      .catch((e) => {
+        if (!alive) return;
+        setStress(null);
+        setStressErr(e instanceof Error ? e.message : 'Stress test failed');
+      });
     return () => { alive = false; };
-  }, [activeId, delayed]);
+  }, [activeId, delayed, stressAttempt]);
 
   // Live FY 2026-27 Deal Calculator (debounced 180ms)
   useEffect(() => {
@@ -214,13 +228,22 @@ export function DossierPage({ h3Id }: { h3Id: string | null }) {
     let alive = true;
     const t = window.setTimeout(() => {
       setDealBusy(true);
+      setDealErr(null);
       platformApi.dealCalc(activeId, { ...dealIn, delay_projects: delayed })
-        .then((r) => alive && setDealOut(r))
-        .catch(() => undefined)
-        .finally(() => alive && setDealBusy(false));
+        .then((r) => {
+          if (!alive) return;
+          setDealOut(r);
+          setDealErr(null);
+        })
+        .catch((e) => {
+          if (!alive) return;
+          setDealOut(null);
+          setDealErr(e instanceof Error ? e.message : 'Deal calculator failed');
+        })
+        .finally(() => { if (alive) setDealBusy(false); });
     }, 180);
     return () => { alive = false; clearTimeout(t); };
-  }, [activeId, dossier, dealIn, delayed]);
+  }, [activeId, dossier, dealIn, delayed, dealAttempt]);
 
   const toggleDelay = (pid: string) =>
     setDelayed((cur) => (cur.includes(pid) ? cur.filter((x) => x !== pid) : [...cur, pid]));
@@ -247,7 +270,10 @@ export function DossierPage({ h3Id }: { h3Id: string | null }) {
     return (
       <section className="solid page">
         <Split as="h1" text="Dossier unavailable." />
-        <p className="empty">{err}. Start FastAPI on port 8000 and refresh.</p>
+        <p className="empty">
+          {err}. Start FastAPI on port 8000 and refresh.{' '}
+          <button type="button" className="link" onClick={() => setDossierAttempt((a) => a + 1)}>Retry</button>
+        </p>
       </section>
     );
   }
@@ -361,6 +387,13 @@ export function DossierPage({ h3Id }: { h3Id: string | null }) {
       <section className="solid" data-scene="off">
         <Split text="What if a project slips past 2029?" />
         <p className="lede">Toggle upcoming 2026–2029 projects below to simulate delayed openings and separate organic build-out from transit lift.</p>
+
+        {stressErr && (
+          <p className="empty">
+            Stress test unavailable ({stressErr}).{' '}
+            <button type="button" className="link" onClick={() => setStressAttempt((a) => a + 1)}>Retry</button>
+          </p>
+        )}
 
         {stress && (
           <div className="stress">
@@ -514,6 +547,13 @@ export function DossierPage({ h3Id }: { h3Id: string | null }) {
             </label>
           </form>
 
+          {dealErr && (
+            <p className="empty">
+              Deal calculator unavailable ({dealErr}).{' '}
+              <button type="button" className="link" onClick={() => setDealAttempt((a) => a + 1)}>Retry</button>
+            </p>
+          )}
+
           {dealOut && (
             <div className="dealout" aria-busy={dealBusy}>
               <div className="dealout__head">
@@ -595,7 +635,7 @@ export function DossierPage({ h3Id }: { h3Id: string | null }) {
         <div className="twocol">
           <div>
             <Split text="Physically similar markets." />
-            <p className="lede">Closest observed liquid hexagons by cosine similarity across all 51 physical and satellite features.</p>
+            <p className="lede">Closest observed liquid hexagons by cosine similarity across the standardized physical and satellite feature vector.</p>
             <div className="complist">
               {exp?.physical_comps.map((c) => (
                 <article className="compcard" key={c.h3_id}>
@@ -610,6 +650,7 @@ export function DossierPage({ h3Id }: { h3Id: string | null }) {
                 </article>
               ))}
             </div>
+            <p className="source">Source: GET /api/v1/hex/{'{h3_id}'} explainability.physical_comps — cosine similarity on standardized physical and satellite features, excluding the focal hexagon.</p>
           </div>
 
           <div>
@@ -630,6 +671,7 @@ export function DossierPage({ h3Id }: { h3Id: string | null }) {
                 </article>
               ))}
             </div>
+            <p className="source">Source: ST-GATv2 attention weights for 2026Q3 — top three learned transit-graph neighbours per hexagon.</p>
           </div>
         </div>
       </section>

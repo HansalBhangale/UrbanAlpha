@@ -38,11 +38,13 @@ export function ComparePage() {
   const [data, setData] = useState<CompareResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [seeded, setSeeded] = useState(false);
 
   // Add-locality search bar
   const [q, setQ] = useState('');
   const [hits, setHits] = useState<SearchHit[]>([]);
+  const [searchErr, setSearchErr] = useState<string | null>(null);
 
   useEffect(() => {
     setStage({ scene: 'fair', project: null });
@@ -80,16 +82,24 @@ export function ComparePage() {
       .catch((e) => alive && setErr(e instanceof Error ? e.message : 'Compare failed'))
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
-  }, [compareIds]);
+  }, [compareIds, attempt]);
 
   // Autocomplete search for adding hexes (up to 5)
   useEffect(() => {
-    if (q.trim().length < 2) { setHits([]); return; }
+    if (q.trim().length < 2) { setHits([]); setSearchErr(null); return; }
     let alive = true;
     const t = window.setTimeout(() => {
       platformApi.search(q.trim(), 6)
-        .then((r) => alive && setHits(r.results.filter((h) => !compareIds.includes(h.h3_id))))
-        .catch(() => alive && setHits([]));
+        .then((r) => {
+          if (!alive) return;
+          setHits(r.results.filter((h) => !compareIds.includes(h.h3_id)));
+          setSearchErr(null);
+        })
+        .catch((e) => {
+          if (!alive) return;
+          setHits([]);
+          setSearchErr(e instanceof Error ? e.message : 'Search unavailable');
+        });
     }, 150);
     return () => { alive = false; clearTimeout(t); };
   }, [q, compareIds]);
@@ -143,7 +153,7 @@ export function ComparePage() {
                     >
                       {hits.map((h) => (
                         <li key={h.h3_id}>
-                          <button type="button" onMouseDown={() => addHex(h.h3_id)}>
+                          <button type="button" onClick={() => addHex(h.h3_id)} onMouseDown={(e) => e.preventDefault()}>
                             <span>{h.locality_label}<small>{fmtCorridor(h.corridor)}</small></span>
                             <b className="num">{fmtInr(h.fair_q50_sqft)}</b>
                           </button>
@@ -152,6 +162,7 @@ export function ComparePage() {
                     </motion.ul>
                   )}
                 </AnimatePresence>
+                {searchErr && <p className="source">Search error: {searchErr}</p>}
               </div>
             )}
           </div>
@@ -161,7 +172,12 @@ export function ComparePage() {
 
       {/* M25 · Aligned Comparison Matrix + Winner Beacon (Ink) */}
       <section className="solid" data-scene="off">
-        {err && <p className="empty">Compare error: {err}</p>}
+        {err && (
+          <p className="empty">
+            Compare error: {err}.{' '}
+            <button type="button" className="link" onClick={() => setAttempt((a) => a + 1)}>Retry</button>
+          </p>
+        )}
         {!err && compareIds.length < 2 && (
           <p className="empty">Select at least two hexagons from the search box above or the Screener to compare them.</p>
         )}

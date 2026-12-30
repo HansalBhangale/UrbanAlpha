@@ -9,7 +9,7 @@ import {
   type CorridorSummary,
   type ScreenerRow,
 } from '../lib/platformApi';
-import { EASE, SPRING, setStage, type Scene } from '../lib/motion';
+import { EASE, SPRING, reducedMotion, setStage, type Scene } from '../lib/motion';
 import { navigate, setMapFocus, toggleCompare, useCompareIds } from '../lib/router';
 
 type Mode = 'boom_alpha' | 'boom_structural' | 'value_gap' | 'frontier' | 'all';
@@ -35,6 +35,7 @@ export function ScreenerPage() {
   const [corridors, setCorridors] = useState<CorridorSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const compareIds = useCompareIds();
 
   const activeMode = MODES.find((m) => m.id === mode)!;
@@ -111,7 +112,7 @@ export function ScreenerPage() {
     };
     load();
     return () => { alive = false; };
-  }, [mode, corridor, excludeFlood, excludeOverpriced]);
+  }, [mode, corridor, excludeFlood, excludeOverpriced, attempt]);
 
   useEffect(() => {
     platformApi.corridors().then((r) => setCorridors(r.corridors)).catch(() => undefined);
@@ -162,7 +163,12 @@ export function ScreenerPage() {
           </div>
         </div>
 
-        {err && <p className="empty">Screener unavailable ({err}). Start FastAPI on port 8000 to view live ranks.</p>}
+        {err && (
+          <p className="empty">
+            Screener unavailable ({err}). Start FastAPI on port 8000 to view live ranks.{' '}
+            <button type="button" className="link" onClick={() => setAttempt((a) => a + 1)}>Retry</button>
+          </p>
+        )}
         {!err && loading && <p className="empty">Ranking hexagons…</p>}
         {!err && !loading && !rows.length && <p className="empty">No hexagons matched these filters.</p>}
 
@@ -294,7 +300,7 @@ export function ScreenerPage() {
                 className="link num"
                 onClick={() => {
                   setCorridor(c.corridor);
-                  window.scrollTo({ top: 480, behavior: 'smooth' });
+                  window.scrollTo({ top: 480, behavior: reducedMotion() ? 'auto' : 'smooth' });
                 }}
               >
                 Filter screener to {fmtCorridor(c.corridor)} →

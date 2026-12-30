@@ -1,6 +1,6 @@
 /** Typed client for all 17 UrbanAlpha FastAPI v2.2.0 endpoints. */
 
-const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? '';
+const BASE = (import.meta.env.VITE_API_URL ?? import.meta.env.VITE_API_BASE ?? '') as string;
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {

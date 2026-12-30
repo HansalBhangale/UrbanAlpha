@@ -3,6 +3,9 @@ import json
 import warnings
 from pathlib import Path
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
+
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -483,7 +486,8 @@ def build_auto_thesis(row: pd.Series, shap_info: dict, catalyst_info: dict) -> s
     if top_neg:
         driver_bits.append(f"-₹{abs(top_neg['delta_sqft']):,}/sqft drag from {top_neg['label'].lower()}")
     driver_str = f", driven by {' and '.join(driver_bits)}" if driver_bits else ""
-    s1 = f"{loc} ({corr}) {val_phrase}{driver_str}."
+    subject = loc if loc.strip().lower() == corr.strip().lower() else f"{loc} ({corr})"
+    s1 = f"{subject} {val_phrase}{driver_str}."
 
     cats = [c for c in catalyst_info["catalysts"] if c["rerating_contrib_pct"] > 0.25 or c["commute_saved_min"] >= 1.0]
     if cats:

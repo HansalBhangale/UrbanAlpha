@@ -78,7 +78,7 @@ function App() {
       <AnimatePresence>
         {!ready && (
           <motion.div className="loader" exit={{ clipPath: 'inset(0 0 100% 0)' }} transition={{ duration: 0.8, ease: EASE.css }}>
-            <svg viewBox="0 0 34 34"><motion.path d="M17 2 30 9.5v15L17 32 4 24.5v-15Z" animate={{ pathLength: [0, 1, 0] }} transition={{ duration: 1.6, repeat: Infinity }} /></svg>
+            <svg viewBox="0 0 34 34"><motion.path d="M17 2 30 9.5v15L17 32 4 24.5v-15Z" animate={reducedMotion() ? { pathLength: 1 } : { pathLength: [0, 1, 0] }} transition={reducedMotion() ? { duration: 0 } : { duration: 1.6, repeat: Infinity }} /></svg>
             <p>Loading the grid</p>
           </motion.div>
         )}

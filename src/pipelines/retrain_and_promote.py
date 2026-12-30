@@ -26,7 +26,15 @@ PROMOTED_ARTIFACTS = [
     PRED_DIR / "gatv2_attention_2026q3.parquet",
     PRED_DIR / "next_boom_v2_2026_2029.parquet",
     PRED_DIR / "urban_alpha_explainability_2026q3.json",
+    PRED_DIR / "live_export_summary.json",
+    PRED_DIR / "causal_uplift_2026q3.parquet",
+    BENCH_DIR / "phase2_avm_tabular.csv",
+    BENCH_DIR / "phase2_avm_tabular_by_fold.csv",
     BENCH_DIR / "phase4_gatv2_comparison.csv",
+    BENCH_DIR / "phase4_gatv2_by_fold.csv",
+    BENCH_DIR / "phase5_causal_uplift.csv",
+    BENCH_DIR / "phase5_causal_cate_by_corridor.csv",
+    BENCH_DIR / "boom_stage1_oos.csv",
     BENCH_DIR / "boom_v2_backtest.csv",
 ]
 
@@ -48,9 +56,19 @@ def evaluate_gates() -> tuple[bool, dict]:
     bt_df = pd.read_csv(BENCH_DIR / "boom_v2_backtest.csv")
     strict_exact = bt_df[
         (bt_df["mode"] == "STRICT_ZERO_2026_OSM_OSRM") & (bt_df["subset"].str.contains("exact_both"))
-    ].iloc[0]
-    boom_partial = float(strict_exact["partial_rho_logp22"])
-    boom_bounce = float(strict_exact["bounce_corr_neg_logp22"])
+    ]
+    full_exact = bt_df[
+        (bt_df["mode"] == "FULL_WITH_OSM_OSRM") & (bt_df["subset"].str.contains("exact_both"))
+    ]
+    assert len(strict_exact) == 1 and len(full_exact) == 1, "Expected one exact_both row per boom regime."
+    boom_partial = float(strict_exact["partial_rho_logp22"].iloc[0])
+    boom_bounce = float(strict_exact["bounce_corr_neg_logp22"].iloc[0])
+    boom_full_partial = float(full_exact["partial_rho_logp22"].iloc[0])
+    boom_full_bounce = float(full_exact["bounce_corr_neg_logp22"].iloc[0])
+
+    summary_path = PRED_DIR / "live_export_summary.json"
+    export_summary = json.loads(summary_path.read_text(encoding="utf-8")) if summary_path.exists() else {}
+    oos_cov80 = export_summary.get("oos_cqr_cov80")
 
     # Run contract test suite as a hard promotion gate
     test_res = subprocess.run(
@@ -64,8 +82,9 @@ def evaluate_gates() -> tuple[bool, dict]:
     checks = {
         "live_ooh_mdape_le_12_5": live_mdape <= 12.5,
         "live_cqr_cov80_in_band": 0.75 <= live_cov80 <= 0.88,
-        "boom_zero_bounce_abs_lt_0_15": abs(boom_bounce) < 0.15,
-        "boom_partial_rho_gt_0_25": boom_partial > 0.25,
+        "oos_cqr_cov80_in_band": oos_cov80 is not None and 0.75 <= float(oos_cov80) <= 0.88,
+        "boom_zero_bounce_abs_lt_0_15": abs(boom_bounce) < 0.15 and abs(boom_full_bounce) < 0.15,
+        "boom_partial_rho_gt_0_25": boom_partial > 0.25 and boom_full_partial > 0.25,
         "hex_count_eq_209": len(live_df) == 209,
         "pytest_contracts_pass": pytest_passed,
     }
@@ -75,8 +94,11 @@ def evaluate_gates() -> tuple[bool, dict]:
         "median_fair_sqft": round(float(obs["fair_q50_sqft"].median()), 1),
         "live_ooh_mdape_pct": round(live_mdape, 2),
         "live_cqr_cov80": round(live_cov80, 4),
+        "oos_cqr_cov80": round(float(oos_cov80), 4) if oos_cov80 is not None else None,
         "boom_partial_rho": round(boom_partial, 4),
         "boom_bounce_corr": round(boom_bounce, 4),
+        "boom_full_partial_rho": round(boom_full_partial, 4),
+        "boom_full_bounce_corr": round(boom_full_bounce, 4),
         "checks": checks,
     }
     if not pytest_passed:
@@ -116,6 +138,7 @@ def main():
         "median_fair_sqft": metrics["median_fair_sqft"],
         "live_ooh_mdape_pct": metrics["live_ooh_mdape_pct"],
         "live_cqr_cov80": metrics["live_cqr_cov80"],
+        "oos_cqr_cov80": metrics["oos_cqr_cov80"],
         "boom_partial_rho": metrics["boom_partial_rho"],
         "boom_bounce_corr": metrics["boom_bounce_corr"],
         "promoted": passed,
@@ -157,7 +180,9 @@ def main():
     print(f"\nPromoted release '{release_id}' -> {ACTIVE_RELEASE_PATH}")
 
     if args.reload_url:
-        token = os.getenv("URBANALPHA_ADMIN_TOKEN", "dev-reload-token")
+        token = os.getenv("URBANALPHA_ADMIN_TOKEN", "").strip()
+        if not token:
+            raise RuntimeError("URBANALPHA_ADMIN_TOKEN must be set when using --reload-url.")
         req = urlrequest.Request(args.reload_url, method="POST", headers={"X-Admin-Token": token})
         with urlrequest.urlopen(req, timeout=15) as resp:
             print(f"Hot-reload response ({resp.status}): {resp.read().decode('utf-8')}")

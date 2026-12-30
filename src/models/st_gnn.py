@@ -224,23 +224,32 @@ def multi_quantile_loss(preds: torch.Tensor, target: torch.Tensor, alphas=(0.10,
     return sum(losses) / len(losses)
 
 
+def _panel_row_mask(panel: pd.DataFrame, fit_rows: pd.DataFrame) -> pd.Series:
+    """Select panel rows matching the (quarter, h3_id) keys of the training rows only."""
+    keys = pd.MultiIndex.from_frame(panel[["quarter", "h3_id"]])
+    fit_keys = pd.MultiIndex.from_frame(fit_rows[["quarter", "h3_id"]])
+    return pd.Series(keys.isin(fit_keys), index=panel.index)
+
+
 def prepare_spatiotemporal_features(
     panel: pd.DataFrame,
     hex_ids: list[str],
     quarters: list[str],
-    train_quarters: list[str],
     base_feats: list[str],
     sat_emb_cols: list[str],
+    fit_rows: pd.DataFrame,
     n_pca: int = 6,
 ) -> np.ndarray:
     """
     Build strictly leak-free standardized feature tensor X of shape (T, N, F).
-    Imputer, StandardScaler, and Satellite PCA are fitted ONLY on train_quarters.
+    Imputer, StandardScaler, and Satellite PCA are fitted ONLY on the given training rows
+    (never validation hexes or future quarters), then applied to the full panel tensor.
     """
     df = panel.copy()
-    tr_mask = df["quarter"].isin(train_quarters)
+    tr_mask = _panel_row_mask(panel, fit_rows)
+    assert tr_mask.any(), "No training rows matched panel (quarter, h3_id) keys."
 
-    # Fit Satellite PCA strictly on training quarters
+    # Fit Satellite PCA strictly on training rows
     if sat_emb_cols:
         imp_s = SimpleImputer(strategy="median")
         scl_s = StandardScaler()
@@ -431,10 +440,6 @@ def fit_predict_gat_fold(
     h2i = {h: i for i, h in enumerate(hex_ids)}
     q2i = {q: i for i, q in enumerate(quarters)}
 
-    X_tensor = prepare_spatiotemporal_features(
-        panel, hex_ids, quarters, train_quarters, base_feats, sat_emb_cols, n_pca=6
-    )
-
     tr_obs = avm_df[avm_df["quarter"].isin(train_quarters)].copy()
     te_obs = avm_df[avm_df["quarter"] == test_quarter].copy()
 
@@ -453,14 +458,17 @@ def fit_predict_gat_fold(
     for fold_i, (s_tr, s_val) in enumerate(gkf.split(tr_obs, groups=tr_obs["h3_id"])):
         sub_tr = tr_obs.iloc[s_tr]
         sub_val = tr_obs.iloc[s_val]
+        X_fold = prepare_spatiotemporal_features(
+            panel, hex_ids, quarters, base_feats, sat_emb_cols, fit_rows=sub_tr, n_pca=6
+        )
         tr_dict = build_target_dict(sub_tr)
         val_dict = build_target_dict(sub_val)
 
         m = train_single_gat_model(
-            X_tensor, adj_mask, edge_feat, tr_dict, val_dict, device=device, window=window, seed=100 + fold_i
+            X_fold, adj_mask, edge_feat, tr_dict, val_dict, device=device, window=window, seed=100 + fold_i
         )
         for qi, (n_idx, y_vec) in val_dict.items():
-            p_all, _ = predict_quarter(m, X_tensor, adj_mask, edge_feat, qi, device=device, window=window)
+            p_all, _ = predict_quarter(m, X_fold, adj_mask, edge_feat, qi, device=device, window=window)
             cal_y.append(y_vec)
             cal_q10.append(p_all[n_idx, 0])
             cal_q90.append(p_all[n_idx, 2])
@@ -475,12 +483,16 @@ def fit_predict_gat_fold(
 
     for s_i in range(n_seeds):
         s_tr, s_val = splits[s_i % len(splits)]
-        tr_dict = build_target_dict(tr_obs.iloc[s_tr])
+        sub_tr = tr_obs.iloc[s_tr]
+        X_seed = prepare_spatiotemporal_features(
+            panel, hex_ids, quarters, base_feats, sat_emb_cols, fit_rows=sub_tr, n_pca=6
+        )
+        tr_dict = build_target_dict(sub_tr)
         val_dict = build_target_dict(tr_obs.iloc[s_val])
         m = train_single_gat_model(
-            X_tensor, adj_mask, edge_feat, tr_dict, val_dict, device=device, window=window, seed=42 + s_i * 17
+            X_seed, adj_mask, edge_feat, tr_dict, val_dict, device=device, window=window, seed=42 + s_i * 17
         )
-        p_te, attn_te = predict_quarter(m, X_tensor, adj_mask, edge_feat, te_qi, device=device, window=window)
+        p_te, attn_te = predict_quarter(m, X_seed, adj_mask, edge_feat, te_qi, device=device, window=window)
         seed_preds.append(p_te)
         seed_attns.append(attn_te)
 
@@ -562,6 +574,7 @@ def run_st_gnn(args):
     tab_oof_path = ROOT / "artifacts" / "predictions" / "avm_tabular_oof.parquet"
     comp_rows = [gat_overall]
     f26_rows = [m for m in fold_metrics if m["fold"] == "wf_2026_squareyards"]
+    by_fold_rows = [dict(m) for m in fold_metrics]
     ens_oof = None
 
     if tab_oof_path.exists():
@@ -602,8 +615,18 @@ def run_st_gnn(args):
             e26["cqr_qhat"] = np.nan
             f26_rows.append(e26)
 
+            for fold_name in ("wf_2024_makaan", "wf_2026_squareyards"):
+                sub_fold = ens_oof[ens_oof["fold"] == fold_name]
+                if not sub_fold.empty:
+                    em = evaluate_avm_predictions(sub_fold)
+                    em["model"] = "E3_ensemble_gatv2_catboost"
+                    em["fold"] = fold_name
+                    em["cqr_qhat"] = np.nan
+                    by_fold_rows.append(em)
+
     comp_df = pd.DataFrame(comp_rows)
     f26_df = pd.DataFrame(f26_rows)
+    by_fold_df = pd.DataFrame(by_fold_rows)
 
     cols = ["model", "spearman_all", "within_corr_rho", "r2_log", "mdape_pct", "hit_15_pct", "log_mae", "pinball_mean", "coverage_80", "width_log"]
     print("\n=== HEAD-TO-HEAD POOLED OOS (2024Q2 Makaan + 2026Q3 Square Yards) ===")
@@ -626,6 +649,14 @@ def run_st_gnn(args):
     pred_dir.mkdir(parents=True, exist_ok=True)
 
     comp_df.to_csv(bench_dir / "phase4_gatv2_comparison.csv", index=False)
+    by_fold_cols = [
+        "n_obs", "log_mae", "log_rmse", "r2_log", "mdape_pct", "hit_15_pct",
+        "spearman_all", "within_corr_rho", "pinball_mean", "coverage_80", "width_log",
+        "model", "fold", "cqr_qhat",
+    ]
+    by_fold_df[[c for c in by_fold_cols if c in by_fold_df.columns]].to_csv(
+        bench_dir / "phase4_gatv2_by_fold.csv", index=False
+    )
     gat_oof.to_parquet(pred_dir / "avm_gatv2_oof.parquet", index=False)
     if ens_oof is not None and not ens_oof.empty:
         ens_oof.to_parquet(pred_dir / "avm_ensemble_oof.parquet", index=False)
@@ -648,6 +679,7 @@ def run_st_gnn(args):
         pd.DataFrame(attn_rows).to_parquet(pred_dir / "gatv2_attention_2026q3.parquet", index=False)
 
     print(f"\nSaved Phase 4 comparison -> {bench_dir / 'phase4_gatv2_comparison.csv'}")
+    print(f"Saved Phase 4 by-fold OOS metrics -> {bench_dir / 'phase4_gatv2_by_fold.csv'}")
     print(f"Saved GATv2 OOF & attention weights -> {pred_dir}")
 
 

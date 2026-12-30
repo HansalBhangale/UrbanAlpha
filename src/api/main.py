@@ -1,3 +1,4 @@
+import hmac
 import json
 import math
 import os
@@ -672,7 +673,11 @@ def stress_test_hex_delays(
 
 @app.post("/api/v1/hex/{h3_id}/deal-calculator")
 def deal_calculator(h3_id: str, req: DealCalculatorRequest) -> dict:
-    """Compute FY 2026-27 Maharashtra statutory closing costs, EMI vs rent, fair-value verdict, and 3Y IRR."""
+    """Compute FY 2026-27 Maharashtra statutory closing costs, EMI vs rent, fair-value verdict, and 3Y IRR.
+
+    Statutory rates are hardcoded FY 2026-27 outer-MMR implementation assumptions; they are not
+    legally verified against a gazette notification and should be confirmed with current IGR rules.
+    """
     live = store.require_live()
     row_df = live[live["h3_id"] == h3_id]
     if row_df.empty:
@@ -688,6 +693,7 @@ def deal_calculator(h3_id: str, req: DealCalculatorRequest) -> dict:
     agreement_val = quoted_sqft * req.carpet_area_sqft
 
     # FY 2026-27 outer-MMR Municipal Corporations: 7% Male/Joint(M+F), 6% Female Sole/Two Women
+    # Handcoded implementation assumptions (provenance note in README §7); verify before production use.
     is_female_concession = req.buyer_type in ("female_sole", "joint_ff")
     stamp_duty_pct = 6.0 if is_female_concession else 7.0
     stamp_duty_inr = agreement_val * (stamp_duty_pct / 100.0)
@@ -1094,8 +1100,13 @@ def get_monitoring_status() -> dict:
 @app.post("/api/v1/admin/reload")
 def admin_reload_artifacts(x_admin_token: str | None = Header(default=None)) -> dict:
     """Zero-downtime in-memory artifact reload triggered after gated continuous retraining."""
-    expected = os.getenv("URBANALPHA_ADMIN_TOKEN", "dev-reload-token")
-    if not x_admin_token or x_admin_token != expected:
+    expected = os.getenv("URBANALPHA_ADMIN_TOKEN", "").strip()
+    if not expected:
+        raise HTTPException(
+            status_code=503,
+            detail="Admin reload disabled: URBANALPHA_ADMIN_TOKEN is not configured.",
+        )
+    if not x_admin_token or not hmac.compare_digest(x_admin_token, expected):
         raise HTTPException(status_code=401, detail="Invalid or missing X-Admin-Token header.")
 
     store.load()

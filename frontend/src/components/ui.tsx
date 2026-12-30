@@ -79,19 +79,22 @@ export function Tilt({ children, className = '' }: { children: ReactNode; classN
 
 /** M5 · Hexagon reticle that trails the pointer. */
 export function Cursor() {
+  const reduced = reducedMotion();
   const x = useMotionValue(-100);
   const y = useMotionValue(-100);
   const sx = useSpring(x, { stiffness: 500, damping: 40 });
   const sy = useSpring(y, { stiffness: 500, damping: 40 });
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    if (reduced) return;
     const move = (e: PointerEvent) => {
       x.set(e.clientX - 17); y.set(e.clientY - 17);
       ref.current?.classList.toggle('is-hot', !!(e.target as Element).closest('a,button,input'));
     };
     window.addEventListener('pointermove', move);
     return () => window.removeEventListener('pointermove', move);
-  }, [x, y]);
+  }, [x, y, reduced]);
+  if (reduced) return null;
   return (
     <motion.div className="cursor" ref={ref} style={{ x: sx, y: sy }} aria-hidden="true">
       <svg viewBox="0 0 34 34"><path d="M17 2 30 9.5v15L17 32 4 24.5v-15Z" /></svg>

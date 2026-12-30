@@ -1,4 +1,5 @@
 import sys
+import json
 import argparse
 from pathlib import Path
 
@@ -73,11 +74,6 @@ def export_live_e3(args):
     print(f"=== URBAN ALPHA Phase 6: UNIFIED 209-HEX LIVE EXPORT ({live_q}, device={device}) ===")
     adj_mask, edge_feat = build_dynamic_graph_tensors(cfg, hex_ids, quarters)
 
-    all_obs_quarters = sorted(avm_df["quarter"].unique().tolist())
-    X_tensor = prepare_spatiotemporal_features(
-        panel, hex_ids, quarters, all_obs_quarters, pure_base, sat_emb_cols, n_pca=6
-    )
-
     live_panel = panel[panel["quarter"] == live_q].sort_values("h3_id").reset_index(drop=True)
     assert live_panel["h3_id"].tolist() == hex_ids
 
@@ -87,7 +83,8 @@ def export_live_e3(args):
     oof_live_preds = np.full((n_hex, 3), np.nan, dtype=np.float64)
     oof_attn_sum = np.zeros((n_hex, n_hex), dtype=np.float64)
 
-    cal_y, cal_q10, cal_q50, cal_q90, cal_corrs = [], [], [], [], []
+    cal_y, cal_q10, cal_q90 = [], [], []
+    fold_cal: list[dict] = []
 
     def build_target_dict(sub_df: pd.DataFrame) -> dict[int, tuple[np.ndarray, np.ndarray]]:
         out = {}
@@ -112,17 +109,21 @@ def export_live_e3(args):
         gat_seed_preds, gat_seed_attns = [], []
         for s_i in range(args.seeds_per_fold):
             i_tr, i_val = inner_splits[s_i % len(inner_splits)]
+            fit_rows = tr_obs.iloc[i_tr]
+            X_fold = prepare_spatiotemporal_features(
+                panel, hex_ids, quarters, pure_base, sat_emb_cols, fit_rows=fit_rows, n_pca=6
+            )
             m = train_single_gat_model(
-                X_tensor,
+                X_fold,
                 adj_mask,
                 edge_feat,
-                build_target_dict(tr_obs.iloc[i_tr]),
+                build_target_dict(fit_rows),
                 build_target_dict(tr_obs.iloc[i_val]),
                 device=device,
                 window=4,
                 seed=100 + fold_i * 19 + s_i * 7,
             )
-            p_live, a_live = predict_quarter(m, X_tensor, adj_mask, edge_feat, live_qi, device=device, window=4)
+            p_live, a_live = predict_quarter(m, X_fold, adj_mask, edge_feat, live_qi, device=device, window=4)
             gat_seed_preds.append(p_live)
             gat_seed_attns.append(a_live)
 
@@ -143,11 +144,21 @@ def export_live_e3(args):
         val_26 = val_obs[val_obs["quarter"] == live_q]
         if not val_26.empty:
             v_idx = val_26["h3_id"].map(h2i).to_numpy(dtype=np.int64)
-            cal_y.append(val_26["log_price"].to_numpy(dtype=float))
-            cal_q10.append(blend_mat[v_idx, 0])
-            cal_q50.append(blend_mat[v_idx, 1])
-            cal_q90.append(blend_mat[v_idx, 2])
-            cal_corrs.append(val_26["corridor"].to_numpy())
+            fy = val_26["log_price"].to_numpy(dtype=float)
+            fq10 = blend_mat[v_idx, 0]
+            fq50 = blend_mat[v_idx, 1]
+            fq90 = blend_mat[v_idx, 2]
+            cal_y.append(fy)
+            cal_q10.append(fq10)
+            cal_q90.append(fq90)
+            fold_cal.append({
+                "fold": fold_i,
+                "y": fy,
+                "q10": fq10,
+                "q50": fq50,
+                "q90": fq90,
+                "corridor": val_26["corridor"].to_numpy(),
+            })
 
         print(f"  Completed out-of-hex CV fold {fold_i + 1}/5 (held-out hexes: {len(val_hex_set)})")
 
@@ -158,29 +169,67 @@ def export_live_e3(args):
 
     y_cal = np.concatenate(cal_y)
     q10_cal = np.concatenate(cal_q10)
-    q50_cal = np.concatenate(cal_q50)
     q90_cal = np.concatenate(cal_q90)
     q_hat = fit_conformal_cqr(y_cal, q10_cal, q90_cal, alpha=0.20)
 
+    # Nested / cross-conformal OOS CQR: fold k's offset is fitted strictly on the other 4 folds' residuals
+    assert len(fold_cal) == 5, f"Expected 5 folds with 2026Q3 OOF rows, got {len(fold_cal)}"
+    fold_q_hats = []
+    oos_y, oos_q10, oos_q50, oos_q90, oos_corrs = [], [], [], [], []
+    for k, fd in enumerate(fold_cal):
+        oth_y = np.concatenate([d["y"] for j, d in enumerate(fold_cal) if j != k])
+        oth_q10 = np.concatenate([d["q10"] for j, d in enumerate(fold_cal) if j != k])
+        oth_q90 = np.concatenate([d["q90"] for j, d in enumerate(fold_cal) if j != k])
+        q_hat_k = fit_conformal_cqr(oth_y, oth_q10, oth_q90, alpha=0.20)
+        fold_q_hats.append(q_hat_k)
+        k10, k50, k90 = apply_conformal_cqr(fd["q10"], fd["q50"], fd["q90"], q_hat_k)
+        oos_y.append(fd["y"])
+        oos_q10.append(k10)
+        oos_q50.append(k50)
+        oos_q90.append(k90)
+        oos_corrs.append(fd["corridor"])
+        fold_cov = float(np.mean((fd["y"] >= k10) & (fd["y"] <= k90)))
+        print(f"  Fold {k + 1} cross-conformal q_hat={q_hat_k:+.4f} | OOS Cov@80%={fold_cov:.4f} (n={len(fd['y'])})")
+
+    oos_y_all = np.concatenate(oos_y)
+    oos_q10_all = np.concatenate(oos_q10)
+    oos_q50_all = np.concatenate(oos_q50)
+    oos_q90_all = np.concatenate(oos_q90)
+    oos_cov = float(np.mean((oos_y_all >= oos_q10_all) & (oos_y_all <= oos_q90_all)))
+
     c10, c50, c90 = apply_conformal_cqr(final_raw[:, 0], final_raw[:, 1], final_raw[:, 2], q_hat)
-    cal_c10, cal_c50, cal_c90 = apply_conformal_cqr(q10_cal, q50_cal, q90_cal, q_hat)
 
     cv_eval = evaluate_avm_predictions(
         pd.DataFrame({
             "quarter": live_q,
-            "corridor": np.concatenate(cal_corrs),
-            "y_true": y_cal,
-            "q10": cal_c10,
-            "q50": cal_c50,
-            "q90": cal_c90,
+            "corridor": np.concatenate(oos_corrs),
+            "y_true": oos_y_all,
+            "q10": oos_q10_all,
+            "q50": oos_q50_all,
+            "q90": oos_q90_all,
         })
     )
-    print(f"\nLive Out-of-Hex 2026Q3 E3 Audit (n={len(y_cal)}, CQR q_hat={q_hat:+.4f}):")
+    cv_eval["oos_cqr_cov80"] = round(oos_cov, 4)
+    print(
+        f"\nLive Out-of-Hex 2026Q3 E3 Audit (n={len(oos_y_all)}, serving CQR q_hat={q_hat:+.4f}, "
+        f"cross-conformal q_hats={[round(x, 4) for x in fold_q_hats]}):"
+    )
     print(
         f"  Spearman={cv_eval['spearman_all']:.4f} | Within-Corr={cv_eval['within_corr_rho']:.4f} | "
         f"R2={cv_eval['r2_log']:.4f} | MdAPE={cv_eval['mdape_pct']:.2f}% | "
-        f"Hit@15%={cv_eval['hit_15_pct']:.1f}% | Cov@80%={cv_eval['coverage_80']:.4f}"
+        f"Hit@15%={cv_eval['hit_15_pct']:.1f}% | OOS Cov@80%={oos_cov:.4f}"
     )
+    summary = {
+        "as_of_quarter": live_q,
+        "n_obs": int(len(oos_y_all)),
+        "production_cqr_qhat": round(float(q_hat), 4),
+        "cross_conformal_fold_qhats": [round(float(x), 4) for x in fold_q_hats],
+        "oos_cqr_cov80": round(oos_cov, 4),
+        "metrics": cv_eval,
+    }
+    summary_path = ROOT / "artifacts" / "predictions" / "live_export_summary.json"
+    summary_path.parent.mkdir(parents=True, exist_ok=True)
+    summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
 
     snaps = pd.read_parquet("data/processed/market_snapshots.parquet")
     s26 = snaps[snaps["quarter"] == live_q].set_index("h3_id")
