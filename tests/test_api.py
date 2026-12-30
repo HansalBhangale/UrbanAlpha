@@ -240,3 +240,89 @@ def test_compare_side_by_side_and_validation(client):
 def test_health_includes_explainability_flag(client):
     data = parse_strict_json(client.get("/health"))
     assert data["artifacts"]["explainability"] is True
+
+def test_infrastructure_geojson_corridors_and_milestones(client):
+    r = client.get("/api/v1/infrastructure/geojson")
+    assert r.status_code == 200
+    fc = parse_strict_json(r)
+    assert fc["type"] == "FeatureCollection"
+    assert fc["project_count"] == 14
+    assert fc["corridor_count"] >= 12
+    assert fc["milestone_count"] == 61
+    geom_types = {f["geometry"]["type"] for f in fc["features"]}
+    assert geom_types == {"LineString", "Point"}
+
+    r_cat = client.get("/api/v1/infrastructure/geojson?status=CATALYST_2026_2029")
+    assert r_cat.status_code == 200
+    assert parse_strict_json(r_cat)["project_count"] == 7
+
+
+def test_deal_calculator_maharashtra_tax_rules_and_irr(client):
+    top_hex = client.get("/api/v1/screener/boom?limit=1").json()["opportunities"][0]["h3_id"]
+
+    # Male ready flat (7% stamp duty, ₹30k reg cap, 0% GST)
+    r_male = client.post(
+        f"/api/v1/hex/{top_hex}/deal-calculator",
+        json={"carpet_area_sqft": 750, "quoted_price_sqft": 12000, "buyer_type": "male", "property_status": "ready"},
+    )
+    assert r_male.status_code == 200
+    d_m = parse_strict_json(r_male)
+    assert d_m["cost_breakdown_inr"]["stamp_duty_pct"] == 7.0
+    assert d_m["cost_breakdown_inr"]["registration_fee"] == 30000.0
+    assert d_m["cost_breakdown_inr"]["gst_pct"] == 0.0
+    assert len(d_m["scenarios_3y"]) == 4
+
+    # Female sole affordable under-construction flat (6% stamp duty, 1% GST <= ₹45L & <= 645.8 sqft)
+    r_fem = client.post(
+        f"/api/v1/hex/{top_hex}/deal-calculator",
+        json={"carpet_area_sqft": 550, "quoted_price_sqft": 7500, "buyer_type": "female_sole", "property_status": "under_construction"},
+    )
+    assert r_fem.status_code == 200
+    d_f = parse_strict_json(r_fem)
+    assert d_f["cost_breakdown_inr"]["stamp_duty_pct"] == 6.0
+    assert d_f["cost_breakdown_inr"]["gst_pct"] == 1.0
+
+    # Non-affordable under-construction (> ₹45L) -> 5% GST
+    r_uc = client.post(
+        f"/api/v1/hex/{top_hex}/deal-calculator",
+        json={"carpet_area_sqft": 800, "quoted_price_sqft": 12000, "buyer_type": "male", "property_status": "under_construction"},
+    )
+    assert parse_strict_json(r_uc)["cost_breakdown_inr"]["gst_pct"] == 5.0
+
+
+def test_recommend_matchmaker_constraints(client):
+    r = client.post(
+        "/api/v1/recommend",
+        json={
+            "max_budget_lakhs": 110.0,
+            "min_carpet_sqft": 700.0,
+            "work_hub": "airoli",
+            "max_commute_min": 45.0,
+            "exclude_high_flood": True,
+            "priority": "balanced",
+            "limit": 5,
+        },
+    )
+    assert r.status_code == 200
+    data = parse_strict_json(r)
+    assert len(data["recommendations"]) > 0
+    scores = [rec["match_score"] for rec in data["recommendations"]]
+    assert scores == sorted(scores, reverse=True)
+    for rec in data["recommendations"]:
+        assert rec["flood_risk_flag"] != "HIGH_FLOOD"
+        assert len(rec["match_reasons"]) >= 3
+
+
+def test_monitoring_status_and_admin_reload_auth(client):
+    r_mon = client.get("/api/v1/monitoring/status")
+    assert r_mon.status_code == 200
+    mon = parse_strict_json(r_mon)
+    assert mon["live_snapshot_health"]["total_hexes"] == 209
+    assert mon["live_snapshot_health"]["explainability_loaded"] is True
+
+    assert client.post("/api/v1/admin/reload").status_code == 401
+    assert client.post("/api/v1/admin/reload", headers={"X-Admin-Token": "wrong"}).status_code == 401
+
+    r_ok = client.post("/api/v1/admin/reload", headers={"X-Admin-Token": "dev-reload-token"})
+    assert r_ok.status_code == 200
+    assert parse_strict_json(r_ok)["status"] == "reloaded"

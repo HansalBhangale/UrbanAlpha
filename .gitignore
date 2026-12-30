@@ -12,3 +12,7 @@ data
 .venv
 artifacts
 catboost_info
+artifacts/releases/
+
+frontend/node_modules/
+frontend/dist/

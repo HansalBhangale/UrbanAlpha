@@ -2,17 +2,17 @@
 
 # UrbanAlpha
 
-**An independent property-pricing and 3-year growth tracker for the Mumbai Metropolitan Region (MMR).**
+**An independent property-pricing, explainable 3-year growth tracker, and deal analyzer for the Mumbai Metropolitan Region (MMR).**
 
 [![Version](https://img.shields.io/badge/version-2.2.0-0f766e?style=flat-square)](#api-reference-v220)
 [![Python](https://img.shields.io/badge/python-3.13%2B-3776ab?style=flat-square&logo=python&logoColor=white)](#quickstart-windows--powershell--uv)
-[![FastAPI](https://img.shields.io/badge/FastAPI-REST%20%2B%20GeoJSON-009688?style=flat-square&logo=fastapi&logoColor=white)](#api-reference-v220)
+[![FastAPI](https://img.shields.io/badge/FastAPI-17%20Endpoints%20%2B%20GeoJSON-009688?style=flat-square&logo=fastapi&logoColor=white)](#api-reference-v220)
 [![PyTorch](https://img.shields.io/badge/PyTorch-ST--GATv2-ee4c2c?style=flat-square&logo=pytorch&logoColor=white)](#3-current-fair-value-engine-e3--hex-grouped-cqr)
-[![CatBoost](https://img.shields.io/badge/CatBoost%20%2B%20LightGBM-OOH%20Trees-ffcc00?style=flat-square)](#4-boom-engine-v22-causal-replay--ooh-trees-counterfactual)
+[![CatBoost](https://img.shields.io/badge/CatBoost%20%2B%20LightGBM-OOH%20Trees%20%2B%20SHAP-ffcc00?style=flat-square)](#4-boom-engine-v22-causal-replay--ooh-trees-counterfactual)
 [![H3 Grid](https://img.shields.io/badge/H3%20Grid-209%20hexes%20%C3%97%2032Q-1e293b?style=flat-square)](#2-data-ingestion--spatial-panel-assembly)
-[![Tests](https://img.shields.io/badge/pytest-10%2F10%20passing-16a34a?style=flat-square&logo=pytest&logoColor=white)](#verification-checklist)
+[![Tests](https://img.shields.io/badge/pytest-19%2F19%20passing-16a34a?style=flat-square&logo=pytest&logoColor=white)](#verification-checklist)
 
-[What It Is](#-what-is-urbanalpha) • [Plain-English Accuracy](#-how-well-does-it-work-in-plain-english) • [Architecture Diagrams](#system-architecture) • [Benchmarks](#audited-benchmarks) • [Kill-Test Audit](#why-st-gatv2-was-removed-from-counterfactual-deltas) • [Quickstart](#quickstart-windows--powershell--uv) • [API Reference](#api-reference-v220)
+[What It Is](#what-is-urbanalpha) • [Plain-English Accuracy](#how-well-does-it-work-in-plain-english) • [Architecture Diagrams](#system-architecture) • [Explainability & Deal Tools](#7-explainability-delay-stress-testing--decision-tools) • [Gated Retraining](#9-gated-continuous-retraining--zero-downtime-hot-reload) • [Benchmarks](#audited-benchmarks) • [Quickstart](#quickstart-windows--powershell--uv) • [API Reference](#api-reference-v220)
 
 </div>
 
@@ -22,9 +22,9 @@
 
 | Track | Start Here |
 | :--- | :--- |
-| **New reader / Buyer / Investor** | [What Is UrbanAlpha?](#-what-is-urbanalpha) → [The Problem](#-the-problem-we-are-trying-to-solve) → [How Well Does It Work?](#-how-well-does-it-work-in-plain-english) |
-| **ML & Data-Science Reviewer** | [End-to-End Architecture](#1-end-to-end-system-architecture) → [E3 Fair-Value AVM](#3-current-fair-value-engine-e3--hex-grouped-cqr) → [Boom Engine v2.2](#4-boom-engine-v22-causal-replay--ooh-trees-counterfactual) → [Leakage Kill-Test](#6-the-leakage-kill-test-audit) |
-| **Backend / Frontend Engineer** | [Request Lifecycle](#9-fastapi-serving-layer--request-lifecycle) → [Repository Map](#repository-structure) → [Quickstart](#quickstart-windows--powershell--uv) → [API Reference](#api-reference-v220) |
+| **New reader / Buyer / Investor** | [What Is UrbanAlpha?](#what-is-urbanalpha) → [The Problem](#the-problem-we-are-trying-to-solve) → [How Well Does It Work?](#how-well-does-it-work-in-plain-english) |
+| **ML & Data-Science Reviewer** | [End-to-End Architecture](#1-end-to-end-system-architecture) → [E3 Fair-Value AVM](#3-current-fair-value-engine-e3--hex-grouped-cqr) → [Boom Engine v2.2](#4-boom-engine-v22-causal-replay--ooh-trees-counterfactual) → [Leakage Kill-Test](#6-the-leakage-kill-test-audit) → [Explainability](#7-explainability-delay-stress-testing--decision-tools) |
+| **Backend / Frontend / MLOps Engineer** | [Gated Continuous Retraining](#9-gated-continuous-retraining--zero-downtime-hot-reload) → [Request Lifecycle](#10-fastapi-serving-layer--request-lifecycle) → [Repository Structure](#repository-structure) → [API Reference](#api-reference-v220) |
 
 ---
 
@@ -34,9 +34,11 @@ UrbanAlpha helps people make smarter real estate decisions across Mumbai's fast-
 
 Instead of relying on broker opinions or inflated listing prices on property portals, UrbanAlpha looks at what is physically happening on the ground: **satellite images of new construction, real driving times to major job hubs, nearby schools/hospitals/malls, suburban rail and upcoming metro or tunnel links, monsoon flood exposure, and RERA builder-delay records**.
 
-From that real-world picture, it answers two everyday questions for **209 neighborhoods across MMR**:
-1. **What is this neighborhood genuinely worth today** (and is the asking price fair, cheap, or overpriced)?
-2. **Which neighborhoods are most likely to grow and appreciate over the next 3 to 4 years**—and which ones carry hidden risks that sellers leave out of the pitch?
+From that real-world picture, it answers four practical questions for **209 neighborhoods across MMR**:
+1. **What is this neighborhood genuinely worth today**—and *why* (broken down to the rupee across road access, transit, amenities, build-out, and flood risk)?
+2. **Which neighborhoods are most likely to grow and appreciate over the next 3 to 4 years (`2026–2029`)**—and what happens to that forecast if a major Metro or tunnel slips past 2029?
+3. **Does a specific flat actually make financial sense?** Plug in carpet area, seller quote, and loan terms to see Maharashtra stamp duty, registration, GST, EMI vs. local rent, and 3-year Net IRR.
+4. **Which suburbs fit my exact budget and office commute** without landing in a flood zone or a chronically delayed RERA pocket?
 
 ---
 
@@ -52,10 +54,10 @@ Buying or investing in MMR real estate usually comes with three frustrating blin
 
 ## What We Are Trying to Achieve
 
-1. **Give buyers an unbiased price check:** Estimate a neighborhood's fair market rate—and a realistic low-to-high price band—using physical reality on the ground rather than copying asking prices.
+1. **Give buyers an unbiased, transparent price check:** Estimate a neighborhood's fair market rate—plus a realistic low-to-high price band, rupee-level feature breakdown, and similar comparable neighborhoods—without copying asking prices.
 2. **Spot the next growth corridors early:** Forecast where new construction, economic activity, and better road/metro connectivity are set to lift neighborhoods over a **3-to-4 year window (`2026–2029`)**.
-3. **Flag traps before money changes hands:** Measure whether local asking prices actually reflect monsoon flood risk or builder-delay rates—and warn buyers when they do not.
-4. **Stay brutally honest with testing:** Stress-test every prediction against blind historical periods (freezing data in 2022 and checking what happened by 2026) and remove any modeling shortcut that looks strong on paper but fails real-world sanity checks.
+3. **Turn predictions into actual buy/skip decisions:** Stress-test project delays, calculate real FY 2026–27 Maharashtra all-in acquisition costs and 3-year IRRs, and match buyers directly to suburbs that fit their budget and office hub.
+4. **Stay brutally honest and fresh over time:** Stress-test every model against blind historical periods (freezing data in 2022 and checking what happened by 2026) and gate quarterly retraining behind automated accuracy and zero-leakage checks so stale or broken models never go live.
 
 ---
 
@@ -76,21 +78,21 @@ Buying or investing in MMR real estate usually comes with three frustrating blin
 
 ## Who It's For
 
-* **Homebuyers** checking whether a quoted price in Thane, Navi Mumbai, Panvel, Kalyan–Dombivli, Mira–Bhayandar, Vasai–Virar, or Bhiwandi matches neighborhood fundamentals and flood/delay risk.
-* **Long-term investors & analysts** comparing liquid active suburbs against earlier-stage frontier pockets ahead of scheduled 2026–2029 metro, freeway, and tunnel openings.
-* **ML & data-science reviewers** exploring an end-to-end geospatial, graph-ML, and causal-inference system that documents its own leakage audits rather than hiding them.
+* **Homebuyers** checking whether a quoted price in Thane, Navi Mumbai, Panvel, Kalyan–Dombivli, Mira–Bhayandar, Vasai–Virar, or Bhiwandi matches neighborhood fundamentals, calculating exact stamp duty/EMI, and filtering out flood or RERA-delay pockets.
+* **Long-term investors & analysts** comparing liquid active suburbs against earlier-stage frontier pockets, stress-testing 2026–2029 metro/tunnel delays, and comparing 2–5 neighborhoods side-by-side.
+* **ML & data-science reviewers** exploring an end-to-end geospatial, graph-ML, causal-inference, explainability, and gated-CT system that documents its own leakage audits rather than hiding them.
 
 ---
 
 # System Architecture
 
-Everything below explains **each layer, data flow, model boundary, guardrail, and API contract** visually. All diagrams reflect the live `v2.2.0` codebase.
+Everything below explains **each layer, data flow, model boundary, explainability engine, gated MLOps promoter, and API contract** visually. All diagrams reflect the live `v2.2.0` codebase.
 
 ---
 
 ## 1. End-to-End System Architecture
 
-Notice the **strict physical firewall**: property prices (`market_prices.csv`) **never** enter the feature matrix—they act solely as training/evaluation targets and post-hoc asking-price benchmarks.
+Notice the **strict physical firewall**: property prices **never** enter the feature matrix—they act solely as training/evaluation targets and post-hoc asking-price benchmarks.
 
 ```mermaid
 flowchart TB
@@ -112,40 +114,40 @@ flowchart TB
         P2["mmr_dynamic_edges.parquet<br/>33,634 Dynamic Graph Edges<br/>Avg degree 6.08 at 2026Q4"]
     end
 
-    subgraph ENG["3. Audited ML and Causal Engines (Task-Specialized)"]
+    subgraph ENG["3. Audited ML, Causal & Explainability Engines"]
         E1["Current Fair-Value AVM (E3)<br/>ST-GATv2 + CatBoost + Hex-Grouped CQR"]
         E2["Boom Engine v2.2<br/>Stage 1 CatBoost + Causal Replay + OOH Trees"]
         E3["Phase 5 Causal Inference<br/>Hex-Clustered Orthogonal DML"]
         E4["Leakage Kill-Test<br/>kill_test_boom_v2.py"]
+        E5["Explainability Exporter<br/>Grouped TreeSHAP + LOPO Delays + Comps + Thesis"]
     end
 
-    subgraph ART["4. Unified Serving Artifacts"]
-        A1["urban_alpha_live_2026q3.parquet<br/>209 hexes x 60 cols"]
-        A2["gatv2_attention_2026q3.parquet<br/>Top-3 spatial spillovers / hex"]
+    subgraph MLOPS["4. Gated Continuous Retraining & Serving Artifacts"]
+        A1["urban_alpha_live_2026q3.parquet (209 x 60)<br/>gatv2_attention_2026q3.parquet"]
+        A2["urban_alpha_explainability_2026q3.json<br/>(209 hexes, 1.0 MB)"]
         A3["Audited Benchmark CSVs<br/>Phase 2, 4, 5 + Boom v2.2"]
+        CT["retrain_and_promote.py<br/>Accuracy + Kill-Test + pytest Gates<br/>-> active_release.json + drift_log.csv"]
     end
 
-    subgraph SERV["5. Serving and Presentation"]
-        API["FastAPI v2.2.0<br/>Strict finite JSON + GeoJSON<br/>10/10 pytest contracts"]
-        UI["Planned Frontend<br/>React + TypeScript + MapLibre GL + deck.gl"]
+    subgraph SERV["5. Serving & Presentation"]
+        API["FastAPI v2.2.0 (17 Endpoints)<br/>Strict finite JSON + Hex & Infra GeoJSON<br/>Deal/IRR Calc + Matchmaker + Hot Reload<br/>19/19 pytest contracts"]
+        UI["Frontend (React + TypeScript)<br/>MapLibre GL + deck.gl H3 & Arcs + Dossier"]
     end
 
     S1 & S2 & S3 & S4 & S5 & S6 --> P1
     S2 --> P2
-    P1 & P2 --> E1
-    P1 & P2 --> E2
+    P1 & P2 --> E1 & E2 & E5
     P1 --> E3
-    M1 -.->|"y_true target only"| E1
+    M1 -.->|"y_true target only"| E1 & E5
     M1 -.->|"OOS validation only"| E2
     M1 -.->|"outcome y only"| E3
     E2 --> E4
     E4 -.->|"blocks GATv2 deltas"| E2
-    E1 --> A1
-    E1 --> A2
-    E2 --> A1
-    E3 --> A1
+    E1 & E2 & E3 --> A1
+    E5 --> A2
     E1 & E2 & E3 & E4 --> A3
-    A1 & A2 & A3 --> API
+    A1 & A2 & A3 --> CT
+    CT -->|"Atomic Release + Reload"| API
     P1 & P2 --> API
     API --> UI
 ```
@@ -173,7 +175,7 @@ flowchart LR
         D1["infra_events.parquet<br/>61 milestones / 14 projects"]
         D2["hex_infra_quarterly.parquet<br/>6,688 rows"]
         D3["mmr_dynamic_edges.parquet<br/>33,634 edges"]
-        D4["hex_road_commute.parquet<br/>209 x 10 cols"]
+        D4["hex_road_commute.parquet<br/>209 x 10 cols (used by /recommend)"]
         D5["hex_osm_amenities.parquet<br/>civic / commercial / livability"]
         D6["mmr_panel.parquet<br/>6,688 x 163 cols<br/>+ k=1 spatial neighbor rings"]
     end
@@ -291,13 +293,13 @@ flowchart TB
 ```
 
 > [!TIP]
-> **Why `COUNTERFACTUAL_EXCLUDE` matters:** An earlier draft left `dist_nearest_uc_infra_km` and `infra_pipeline_score` inside the counterfactual AVM. When a Metro line finished building, those pipeline scores dropped to zero—triggering a fake `-14.65%` "pipeline vanished" penalty in Vasai–Virar! Excluding under-construction and macro-index columns fixed that completely.
+> **Why `COUNTERFACTUAL_EXCLUDE` matters:** An earlier draft left `dist_nearest_uc_infra_km` and `infra_pipeline_score` inside the counterfactual AVM. When a Metro line finished building, those pipeline scores dropped to zero—triggering a fake `-14.65%` "pipeline vanished" penalty in Vasai–Virar. Excluding under-construction and macro-index columns fixed that completely.
 
 ---
 
 ## 5. MMR Infrastructure Commissioning Timeline
 
-Planned opening quarters (`planned_open_q`) modeled inside the causal replay engine—showing which catalysts drive the **blind `2022Q3 → 2026Q3` backtest** versus the **live `2026Q3 → 2029Q3` forecast**.
+Planned opening quarters (`planned_open_q`) modeled inside the causal replay engine—showing which catalysts drive the **blind `2022Q3 → 2026Q3` backtest** versus the **live `2026Q3 → 2029Q3` forecast** (and served as `LineString` corridors + `Point` stations on `/api/v1/infrastructure/geojson`).
 
 ```mermaid
 gantt
@@ -315,7 +317,7 @@ gantt
     NMIA_AIRPORT (planned 2025Q2)     :milestone, m3, 2025-05-15, 0d
     METRO_L9_P1 (planned 2025Q4)      :milestone, m4, 2025-11-15, 0d
 
-    section Overlap / Live 2026Q3 - 2029Q3
+    section Live Catalysts (2026Q3 - 2029Q3)
     METRO_L4_4A (planned 2026Q4)      :milestone, m5, 2026-11-15, 0d
     METRO_L9_P2 (planned 2026Q4)      :milestone, m6, 2026-11-15, 0d
     ULWE_COASTAL_ROAD (2027Q2)        :crit, milestone, m7, 2027-05-15, 0d
@@ -328,7 +330,7 @@ gantt
 <details>
 <summary><b>Interactive Deep Dive: 4 Road/Tunnel Projects Added + Hub Impact Weights</b></summary>
 
-Three additional longer-dated metro lines (`METRO_L5_P2`, `METRO_L12`, `METRO_L13`) sit beyond the `2029Q3` opening horizon inside the graph. All 14 projects carry explicit hub-specific weights (`PROJECT_HUB_WEIGHTS`) so a project in Bhiwandi does not artificially slash travel times to Belapur or NMIA:
+Three additional longer-dated metro lines (`METRO_L5_P2`, `METRO_L12`, `METRO_L13`) sit beyond the `2029Q3` opening horizon inside the graph (`PIPELINE_POST_2029`). All 14 projects carry explicit hub-specific weights (`PROJECT_HUB_WEIGHTS`) so a project in Bhiwandi does not artificially slash travel times to Belapur or NMIA:
 
 | Project ID | Mode | Announced / Start | Planned Open | BKC | Lower Parel | Thane Wagle | Airoli | Belapur | NMIA |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -365,7 +367,7 @@ flowchart TD
     Q3 --> T["OOH Trees (CatBoost+LGBM)<br/>std 0.324 -> 0.333 (stable)<br/>Bounce corr: -0.009<br/>exact_both Partial: +0.3644<br/>2Y Double-Blind: +0.1284"]
 
     G --> REJ["REJECTED for Counterfactuals<br/>(Kept strictly for current Fair Value)"]
-    T --> PROM["PROMOTED to Boom Engine v2.2<br/>Enforced via pytest guardrail:<br/>abs(bounce) < 0.15 and partial > 0.25"]
+    T --> PROM["PROMOTED to Boom Engine v2.2<br/>Enforced via pytest + CT gate:<br/>abs(bounce) < 0.15 and partial > 0.25"]
 ```
 
 > [!WARNING]
@@ -373,9 +375,52 @@ flowchart TD
 
 ---
 
-## 7. Investment Tier Classification (`209` MMR Hexes)
+## 7. Explainability, Delay Stress-Testing & Decision Tools
 
-`assign_investment_tier()` in `src/models/export_live_scores.py` maps every hexagon into exactly one actionable tier:
+`src/models/export_explainability.py` precomputes four zero-latency explainability artifacts per hex (`urban_alpha_explainability_2026q3.json`, `1.0 MB`), while FastAPI layers statutory deal math and buyer matchmaking directly on top—**zero runtime ML inference, zero LLM hallucinations**.
+
+```mermaid
+flowchart LR
+    subgraph EXP["Offline Explainability Export (export_explainability.py)"]
+        SH["1. Grouped OOH TreeSHAP<br/>51 features -> 6 Physical Buckets<br/>+ ST-GATv2 Spillover Delta<br/>(Exact ₹ reconciliation to fair_q50)"]
+        LO["2. LOPO Catalyst Attribution<br/>9 Replays: Base + Physical-Only<br/>+ 7 Leave-One-Project-Out Runs"]
+        CM["3. Physical Comps Matcher<br/>Cosine Similarity on 51 Features<br/>Top-3 Observed Liquid Neighbors"]
+        TH["4. Deterministic Auto-Thesis<br/>2-Sentence Buyer/Investor Brief<br/>(Fair Value + Catalysts + Risks)"]
+    end
+
+    JSON["urban_alpha_explainability_2026q3.json<br/>Preloaded in ArtifactStore"]
+
+    subgraph DEC["Live Decision & Discovery Endpoints (FastAPI)"]
+        ST["GET /hex/{id}/stress-test<br/>Toggle 1..7 delayed projects<br/>bounded by physical-only floor"]
+        DC["POST /hex/{id}/deal-calculator<br/>FY 2026-27 Stamp Duty (7%/6%),<br/>Reg (₹30k cap), GST (0/1/5%),<br/>EMI vs Rent & 4x 3Y Net IRR"]
+        RC["POST /recommend<br/>Budget + Hub OSRM Commute +<br/>Flood/RERA caps + Priority Weights"]
+        SC["GET /search & GET /compare<br/>Autocomplete fly-to & 2-5 hex<br/>side-by-side winner matrix"]
+    end
+
+    SH & LO & CM & TH --> JSON
+    JSON --> ST & DC & SC
+    RC
+```
+
+<details>
+<summary><b>Interactive Deep Dive: Sample Reconciled Explainability Output (Kalwa / <code>87608b50bffffff</code>)</b></summary>
+
+* **SHAP Waterfall Reconciliation:** `MMR Base ₹9,793` + `7 Grouped Buckets` = **`₹15,706/sqft`** (matches `fair_q50_sqft` to the exact rupee, anchored by `+₹2,678/sqft` from Job-Hub Road Access).
+* **LOPO Project Attribution:** Separates **Organic Build-Out** (`physical_only_rerating_3y_pct`) from **Joint 2026–2029 Infra Lift** and individual project slippage (e.g., `METRO_L4_4A` at `3.94 km` / `Majiwada`, `METRO_L5_P1` at `4.20 km` / `Balkum Naka`).
+* **Top Physical Comp:** **Airoli (`87608b509ffffff`)** — `81.7%` physical similarity, `2.43 km` away, `₹15,620/sqft` fair value.
+* **Deal Calculator Statutory Rules (FY 2026–27 Outer-MMR):**
+  * **Stamp Duty:** `7%` Male / Joint (M+F) (5% base + 1% Metro Cess + 1% municipal surcharge/LBT); `6%` Sole Female / Two Women.
+  * **Registration:** `1%` capped at `₹30,000` above `₹30L`.
+  * **GST:** `0%` Ready-to-move (OC), `1%` Affordable UC (`≤ 60 sq.m / 645.83 sq.ft.` and `≤ ₹45L`), `5%` Standard UC.
+  * **Financing Default:** `8.75%` floating home loan (post-Dec 2026 RBI 6.00% repo baseline), `15%` net rental maintenance/vacancy haircut, bisection-solved 36-month levered & unlevered Net IRR across `base_2029`, `infra_delayed`, `downside_cqr10`, and `upside_cqr90`.
+
+</details>
+
+---
+
+## 8. Investment Tier Classification (`209` MMR Hexes)
+
+`assign_investment_tier()` in `src/models/export_live_scores.py` maps every hexagon into one actionable tier:
 
 ```mermaid
 flowchart TD
@@ -405,9 +450,30 @@ pie showData
 
 ---
 
-## 8. FastAPI Serving Layer & Request Lifecycle
+## 9. Gated Continuous Retraining & Zero-Downtime Hot Reload
 
-At startup, FastAPI uses an async `lifespan` handler to preload all Parquet tables into `ArtifactStore` once in memory, validates filters, runs `_clean_json()` to guarantee finite RFC-8259 JSON (zero `NaN`/`Infinity`), and serves sub-50ms responses.
+Because MMR real estate, satellite composites, MahaRERA, and infrastructure milestones evolve quarterly—and streaming weight updates would break 5-fold Out-of-Hex boundaries and CQR coverage—UrbanAlpha stays fresh via **Gated Continuous Retraining (`src/pipelines/retrain_and_promote.py`)**.
+
+```mermaid
+flowchart LR
+    TRIG["Quarterly / Scheduled Trigger<br/>retrain_and_promote.py<br/>(or --skip-train audit)"] --> PIPE["1. Full Pipeline Rebuild<br/>infra -> panel -> tabular -> st_gnn<br/>-> boom_v2 -> live_scores -> explainability"]
+
+    PIPE --> DRIFT["2. Drift & Health Audit<br/>Append snapshot metrics to<br/>artifacts/monitoring/drift_log.csv"]
+
+    DRIFT --> GATES{"3. Automated Promotion Gates<br/>• Live MdAPE <= 12.5%<br/>• CQR Cov@80% in [0.75, 0.88]<br/>• abs(Bounce) < 0.15<br/>• Partial rho > 0.25<br/>• hex_count == 209<br/>• pytest 19/19 PASS"}
+
+    GATES -->|"ANY FAIL"| BLOCK["Promotion BLOCKED (exit 1)<br/>Champion stays active"]
+    GATES -->|"ALL PASS"| SNAP["4. Versioned Snapshot<br/>artifacts/releases/{quarter}_{ts}/<br/>(Rollback archive, gitignored)"]
+
+    SNAP --> PTR["5. Atomic Pointer Swap<br/>artifacts/active_release.json"]
+    PTR --> RELOAD["6. Optional Zero-Downtime Reload<br/>POST /api/v1/admin/reload<br/>(X-Admin-Token protected)"]
+```
+
+---
+
+## 10. FastAPI Serving Layer & Request Lifecycle
+
+At startup, FastAPI uses an async `lifespan` handler to preload all Parquets and the explainability JSON bundle into `ArtifactStore` once in memory, enforces strict RFC-8259 finite JSON via `_clean_json()` (`bool` checked before `int`, `NaN`/`Infinity` mapped to `null`), and supports token-protected hot reloads.
 
 ```mermaid
 sequenceDiagram
@@ -415,25 +481,29 @@ sequenceDiagram
     participant C as Client / MapLibre UI
     participant F as FastAPI v2.2.0
     participant S as ArtifactStore (In-Memory)
-    participant D as Disk Parquets and CSVs
+    participant D as Disk Parquets & JSON
 
     F->>D: lifespan startup -> store.load()
-    D-->>S: live_2026q3 (209x60), attn, panel (PyArrow cols),<br/>hex_gdf, infra_events (61)
+    D-->>S: live_2026q3, attn, explainability (1MB),<br/>panel, hex_gdf, infra (61), road_commute
 
     C->>F: GET /api/v1/screener/boom?segment=LIQUID
     F->>S: require_live()
-    S-->>F: DataFrame copy (209 rows)
     Note over F: Filter LIQUID, exclude HIGH_FLOOD,<br/>exclude net upside <= 0, compute<br/>investable_alpha_score (clip -40..+80)
     F->>F: _clean_json() (NaN/Inf -> null)
-    F-->>C: 200 OK JSON (ranked opportunities)
+    F-->>C: 200 OK Ranked opportunities
 
     C->>F: GET /api/v1/hex/{h3_id}
-    F->>S: lookup summary + top-3 GATv2 edges + 32Q history
-    alt Hex exists
-        F-->>C: 200 OK Full micro-market dossier
-    else Invalid H3 ID
-        F-->>C: 404 Not Found
-    end
+    F->>S: summary + explainability + top-3 GATv2 + 32Q history
+    F-->>C: 200 OK Full micro-market dossier (or 404)
+
+    C->>F: POST /api/v1/hex/{h3_id}/deal-calculator
+    F->>S: lookup fair bands, rent, LOPO catalyst attribution
+    Note over F: Apply FY 2026-27 MH stamp duty/GST,<br/>EMI amort & 4-scenario 3Y Net IRR
+    F-->>C: 200 OK Full financial & scenario breakdown
+
+    C->>F: POST /api/v1/admin/reload (X-Admin-Token)
+    F->>S: Validate token -> store.load()
+    F-->>C: 200 OK Zero-downtime reloaded (or 401)
 ```
 
 ---
@@ -559,27 +629,33 @@ sequenceDiagram
 UrbanAlpha/
 ├── src/
 │   ├── ingestion/
-│   │   ├── infra_events.py          # 61 milestones / 14 MMR projects + dynamic edges
-│   │   ├── osm_road_commute.py      # Barrier-aware OSRM travel times & circuity ratios
-│   │   └── market_panel.py          # Master 6,688 x 163 hex-quarter panel builder
+│   │   ├── infra_events.py               # 61 milestones / 14 MMR projects + dynamic edges
+│   │   ├── osm_road_commute.py           # Barrier-aware OSRM travel times & circuity ratios
+│   │   └── market_panel.py               # Master 6,688 x 163 hex-quarter panel builder
 │   ├── models/
-│   │   ├── tabular.py               # Phase 2 physical AVM (Ridge/LGBM/CatBoost) + CQR
-│   │   ├── st_gnn.py                # Phase 4 ST-GATv2 + E3 ensemble
-│   │   ├── boom_engine.py           # Stage 1 physical boom features & regressors
-│   │   ├── boom_engine_v2.py        # Mitigated OOH Trees counterfactual + causal replay
-│   │   └── export_live_scores.py    # Unified 209-hex x 60-col live serving export
+│   │   ├── tabular.py                    # Phase 2 physical AVM (Ridge/LGBM/CatBoost) + CQR
+│   │   ├── st_gnn.py                     # Phase 4 ST-GATv2 + E3 ensemble
+│   │   ├── boom_engine.py                # Stage 1 physical boom features & regressors
+│   │   ├── boom_engine_v2.py             # Mitigated OOH Trees counterfactual + causal replay
+│   │   ├── export_live_scores.py         # Unified 209-hex x 60-col live serving export
+│   │   └── export_explainability.py      # Grouped TreeSHAP, LOPO delays, comps & auto-theses
 │   ├── evaluation/
-│   │   ├── metrics.py               # CQR calibration, MdAPE, Spearman, screening score
-│   │   └── kill_test_boom_v2.py     # Bounce, compression, OOH & double-blind audit
+│   │   ├── metrics.py                    # CQR calibration, MdAPE, Spearman, screening score
+│   │   └── kill_test_boom_v2.py          # Bounce, compression, OOH & double-blind audit
+│   ├── pipelines/
+│   │   └── retrain_and_promote.py        # Gated continuous retraining, drift log & release promoter
 │   └── api/
-│       └── main.py                  # FastAPI v2.2.0 REST + GeoJSON backend
+│       └── main.py                       # Unified FastAPI v2.2.0 REST + GeoJSON backend (17 routes)
 ├── tests/
-│   └── test_api.py                  # 10 strict JSON, GeoJSON, screener & zero-bounce tests
-├── data/processed/                  # Panel, hex geometries, infra, OSM/OSRM Parquets
+│   └── test_api.py                       # 19 contract, SHAP, tax/IRR, matchmaker & guardrail tests
+├── data/processed/                       # Panel, hex geometries, infra, OSM/OSRM Parquets
 ├── artifacts/
-│   ├── benchmarks/                  # Audited Phase 2/4/5 & Boom v2.2 CSVs
-│   └── predictions/                 # Live serving Parquet, attention weights, forecasts
-├── pyproject.toml                   # uv dependencies + pytest pythonpath config
+│   ├── active_release.json               # Current promoted release manifest (atomic pointer)
+│   ├── monitoring/drift_log.csv          # Live snapshot accuracy & promotion audit history
+│   ├── benchmarks/                       # Audited Phase 2/4/5 & Boom v2.2 CSVs
+│   ├── predictions/                      # Live Parquet, GATv2 attention & explainability JSON
+│   └── releases/                         # Versioned rollback snapshots (gitignored)
+├── pyproject.toml                        # uv dependencies + pytest pythonpath config
 └── README.md
 ```
 
@@ -590,7 +666,7 @@ UrbanAlpha/
 ## Quickstart (Windows / PowerShell + `uv`)
 
 <details open>
-<summary><b>1. Full Rebuild, Audit & Export Pipeline</b></summary>
+<summary><b>1. Full Rebuild, Explainability & Gated Release Promotion</b></summary>
 
 ```powershell
 # Infrastructure graph, road times, and master panel
@@ -606,8 +682,14 @@ uv run python src/models/st_gnn.py --seeds 5 --window 4
 uv run python src/models/boom_engine_v2.py --seeds 5
 uv run python src/evaluation/kill_test_boom_v2.py
 
-# Export unified 209-hex serving artifact (E3 Fair Value + Boom v2.2 + CQR)
+# Export unified 209-hex serving artifact & SHAP/LOPO explainability bundle
 uv run python src/models/export_live_scores.py --seeds-per-fold 2
+uv run python src/models/export_explainability.py
+
+# Or run the entire gated CT pipeline + release promotion in one command:
+uv run python src/pipelines/retrain_and_promote.py --quarter 2026Q3
+# Fast audit & release promotion without retraining:
+uv run python src/pipelines/retrain_and_promote.py --skip-train
 ```
 
 </details>
@@ -616,7 +698,7 @@ uv run python src/models/export_live_scores.py --seeds-per-fold 2
 <summary><b>2. Contract Tests & FastAPI Server</b></summary>
 
 ```powershell
-# Run automated backend & zero-bounce guardrail tests
+# Run all 19 automated backend, SHAP, deal-tax, matchmaker & zero-bounce tests
 uv run pytest tests/test_api.py -v
 
 # Start FastAPI server (Interactive Swagger UI: [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs))
@@ -629,34 +711,62 @@ uv run uvicorn src.api.main:app --reload --port 8000
 <summary><b>3. PowerShell API Smoke Test Snippets</b></summary>
 
 ```powershell
+# Health & live monitoring freshness
 Invoke-RestMethod [http://127.0.0.1:8000/health](http://127.0.0.1:8000/health) | ConvertTo-Json -Depth 4
+Invoke-RestMethod [http://127.0.0.1:8000/api/v1/monitoring/status](http://127.0.0.1:8000/api/v1/monitoring/status) | ConvertTo-Json -Depth 4
+
+# Ranked investable boom screener
 (Invoke-RestMethod "[http://127.0.0.1:8000/api/v1/screener/boom?segment=LIQUID&limit=8](http://127.0.0.1:8000/api/v1/screener/boom?segment=LIQUID&limit=8)").opportunities |
   Format-Table corridor, locality_label, obs_price_sqft, fair_q50_sqft, proj_2029_sqft, total_implied_upside_3y_pct, investable_alpha_score, flood_risk_flag
-(Invoke-RestMethod "[http://127.0.0.1:8000/api/v1/corridors/summary](http://127.0.0.1:8000/api/v1/corridors/summary)").corridors |
-  Format-Table corridor, median_obs_sqft, median_fair_sqft, median_ooh_rerating_3y_pct, avg_sched_commute_gain_min
+
+# Delay stress-test + FY 2026-27 Deal/IRR calculator on top liquid hex
 $topHex = (Invoke-RestMethod "[http://127.0.0.1:8000/api/v1/screener/boom?limit=1](http://127.0.0.1:8000/api/v1/screener/boom?limit=1)").opportunities[0].h3_id
-(Invoke-RestMethod "[http://127.0.0.1:8000/api/v1/hex/$topHex](http://127.0.0.1:8000/api/v1/hex/$topHex)").gatv2_spatial_spillovers | Format-Table
+Invoke-RestMethod "[http://127.0.0.1:8000/api/v1/hex/$topHex/stress-test?delay_projects=METRO_L5_P1](http://127.0.0.1:8000/api/v1/hex/$topHex/stress-test?delay_projects=METRO_L5_P1)" | ConvertTo-Json -Depth 4
+Invoke-RestMethod -Method Post "[http://127.0.0.1:8000/api/v1/hex/$topHex/deal-calculator](http://127.0.0.1:8000/api/v1/hex/$topHex/deal-calculator)" -ContentType "application/json" -Body '{"carpet_area_sqft":750,"buyer_type":"male","property_status":"ready"}' | ConvertTo-Json -Depth 4
+
+# Constraint-based buyer matchmaker
+Invoke-RestMethod -Method Post "[http://127.0.0.1:8000/api/v1/recommend](http://127.0.0.1:8000/api/v1/recommend)" -ContentType "application/json" -Body '{"max_budget_lakhs":110,"min_carpet_sqft":700,"work_hub":"airoli","max_commute_min":45,"priority":"balanced"}' | ConvertTo-Json -Depth 4
 ```
 
 </details>
 
 ---
 
-## API Reference (`v2.2.0`)
+## API Reference (`v2.2.0` — 17 Endpoints)
 
-All JSON endpoints enforce strict finite serialization (`NaN` / `Infinity` converted to `null`). Interactive OpenAPI docs live at `http://127.0.0.1:8000/docs`.
+All endpoints live in `src/api/main.py` and enforce strict finite RFC-8259 JSON (`NaN` / `Infinity` converted to `null`). Interactive OpenAPI docs run at `http://127.0.0.1:8000/docs`.
 
-| Method & Path | Purpose | Key Query Params |
+### Core Map, Screener & Market Intelligence
+
+| Method & Path | Purpose | Key Params / Body |
 | :--- | :--- | :--- |
-| `GET /health` | Service status, version, artifact load checks, hex count (`209`) | — |
+| `GET /health` | Service status, version, 8 artifact load checks, hex count (`209`) | — |
 | `GET /api/v1/benchmarks` | Audited CSV tables for Phase 2/4 AVM, Phase 5 DML, and Boom v2.2 | — |
-| `GET /api/v1/infrastructure` | All 61 milestones across 14 MMR projects with timelines | — |
 | `GET /api/v1/corridors/summary` | Corridor-level medians, yields, commute gains, CATE uplift | — |
+| `GET /api/v1/infrastructure` | All 61 milestones across 14 MMR projects with timelines | — |
+| `GET /api/v1/infrastructure/geojson` | GeoJSON `FeatureCollection` of project `LineString` tracks + 61 station `Point`s | `status=OPEN\|CATALYST_2026_2029\|PIPELINE_POST_2029`, `mode` |
 | `GET /api/v1/hexes` | Filtered, sortable list of MMR H3 hexes | `corridor`, `segment`, `tier`, `exclude_high_flood`, `unpriced_catalyst_only`, `max_price_sqft`, `max_flood_risk`, `sort_by`, `descending`, `limit` |
+| `GET /api/v1/hexes/geojson` | GeoJSON `FeatureCollection` of all 209 H3 polygons | `corridor` |
 | `GET /api/v1/screener/boom` | Ranked `2026Q3 → 2029Q3` opportunities | `segment=LIQUID\|FRONTIER\|ALL`, `rank_by=investable_alpha\|structural_boom`, `exclude_high_flood=true`, `exclude_overpriced=true`, `corridor`, `limit` |
 | `GET /api/v1/screener/top` | Ranked current Fair-Value Gap opportunities | `limit`, `corridor`, `exclude_high_flood`, `include_frontier` |
-| `GET /api/v1/hexes/geojson` | GeoJSON `FeatureCollection` of all 209 H3 polygons | `corridor` |
-| `GET /api/v1/hex/{h3_id}` | Full dossier: E3 Fair Value + CQR, 2029 forecast, top-3 GATv2 spillovers, 32Q history | — |
+
+### Explainability, Discovery & Buyer Decision Engine
+
+| Method & Path | Purpose | Key Params / Body |
+| :--- | :--- | :--- |
+| `GET /api/v1/hex/{h3_id}` | Full dossier: E3 Fair Value + CQR, 2029 forecast, **SHAP waterfall, LOPO catalysts, top-3 comps, auto-thesis**, GATv2 spillovers, 32Q history | — |
+| `GET /api/v1/hex/{h3_id}/stress-test` | Instant `"What if Project X slips past 2029?"` counterfactual | `delay_projects=METRO_L5_P1,THANE_BORIVALI_TUNNEL` |
+| `POST /api/v1/hex/{h3_id}/deal-calculator` | FY 2026–27 MH stamp duty/GST, EMI vs. rent, negotiation verdict & 4-scenario 3Y Net IRR | JSON: `carpet_area_sqft`, `quoted_price_sqft`, `buyer_type`, `property_status`, `down_payment_pct`, `loan_interest_rate_pct`, `loan_tenure_years`, `delay_projects` |
+| `POST /api/v1/recommend` | Constraint-based suburb matchmaker using OSRM hub drive times & soft priority weights | JSON: `max_budget_lakhs`, `min_carpet_sqft`, `work_hub`, `max_commute_min`, `corridors`, `exclude_high_flood`, `max_rera_delay_pct`, `priority`, `limit` |
+| `GET /api/v1/search` | Instant locality, corridor, and H3 ID autocomplete for map fly-to | `q` (min 2 chars), `limit` |
+| `GET /api/v1/compare` | Side-by-side comparison of 2–5 hexes with per-metric winners | `h3_ids=id1,id2,id3` (2–5 IDs) |
+
+### MLOps Monitoring & Zero-Downtime Reload
+
+| Method & Path | Purpose | Key Params / Headers |
+| :--- | :--- | :--- |
+| `GET /api/v1/monitoring/status` | Active release manifest, live OOH MdAPE & CQR coverage, recent drift log | — |
+| `POST /api/v1/admin/reload` | Token-protected zero-downtime in-memory artifact reload | Header: `X-Admin-Token` (env `URBANALPHA_ADMIN_TOKEN`, default `dev-reload-token`) |
 
 ---
 
@@ -665,8 +775,10 @@ All JSON endpoints enforce strict finite serialization (`NaN` / `Infinity` conve
 - [x] Zero-price physical AVM (`E3`: ST-GATv2 + CatBoost + Hex-Grouped CQR)
 - [x] OSM civic POIs (`7,885`), barrier-aware OSRM commutes, and 14-project / 61-milestone infra graph
 - [x] Zero-bounce Boom Engine v2.2 audit (`kill_test_boom_v2.py`) and Phase 5 DML causal checks
-- [x] FastAPI `v2.2.0` serving layer with async `lifespan` preload and finite JSON serialization
-- [x] `pytest tests/test_api.py` — `10/10` passing (incl. zero-bounce guardrail assertion)
-- [ ] Interactive React + TypeScript + MapLibre GL / deck.gl H3 dashboard (lenses, arc spillovers, hex dossier drawer, audit view)
+- [x] Precomputed explainability bundle (`export_explainability.py`: Grouped TreeSHAP, LOPO delays, top-3 comps, auto-theses)
+- [x] Unified FastAPI `v2.2.0` backend (`17` endpoints: GeoJSON hexes & infra corridors, FY 2026–27 Deal/IRR calculator, buyer matchmaker, search, compare, stress-test, monitoring & hot reload)
+- [x] Gated Continuous Retraining & atomic release promoter (`src/pipelines/retrain_and_promote.py`) with Release #1 promoted
+- [x] `pytest tests/test_api.py` — `19/19` passing (incl. exact SHAP reconciliation, tax rules, auth, and zero-bounce guardrail)
+- [ ] Interactive React + TypeScript + MapLibre GL / deck.gl H3 dashboard (4 lenses, infra corridors, arc spillovers, SHAP + delay drawer, deal calculator, matchmaker wizard, audit view)
 - [ ] Docker Compose packaging (`api` + `frontend`)
 - [ ] **v3 Data Upgrades:** IGR Maharashtra Index-II registered deed prices, unit-level MahaRERA sales absorption, MMRDA/CIDCO/NAINA zoning & TOD FSI overlays, multi-cycle (`2016–2026`) price history

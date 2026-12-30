@@ -1,29 +1,80 @@
-import math
-from contextlib import asynccontextmanager
-from pathlib import Path
-from typing import Any
 import json
+import math
+import os
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Literal
+
+import geopandas as gpd
 import numpy as np
 import pandas as pd
-import geopandas as gpd
 import pyarrow.parquet as pq
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
 
 
 ROOT = Path(__file__).resolve().parents[2]
 LIVE_PATH = ROOT / "artifacts" / "predictions" / "urban_alpha_live_2026q3.parquet"
 ATTN_PATH = ROOT / "artifacts" / "predictions" / "gatv2_attention_2026q3.parquet"
+EXPLAIN_PATH = ROOT / "artifacts" / "predictions" / "urban_alpha_explainability_2026q3.json"
 PANEL_PATH = ROOT / "data" / "processed" / "mmr_panel.parquet"
 HEXES_PATH = ROOT / "data" / "processed" / "mmr_hexes.parquet"
 INFRA_PATH = ROOT / "data" / "processed" / "infra_events.parquet"
+ROAD_PATH = ROOT / "data" / "processed" / "hex_road_commute.parquet"
 BENCH_P2_PATH = ROOT / "artifacts" / "benchmarks" / "phase2_avm_tabular.csv"
 BENCH_P4_PATH = ROOT / "artifacts" / "benchmarks" / "phase4_gatv2_comparison.csv"
 CAUSAL_PATH = ROOT / "artifacts" / "benchmarks" / "phase5_causal_uplift.csv"
 CATE_PATH = ROOT / "artifacts" / "benchmarks" / "phase5_causal_cate_by_corridor.csv"
 BOOM_S1_PATH = ROOT / "artifacts" / "benchmarks" / "boom_stage1_oos.csv"
 BOOM_V2_PATH = ROOT / "artifacts" / "benchmarks" / "boom_v2_backtest.csv"
-EXPLAIN_PATH = ROOT / "artifacts" / "predictions" / "urban_alpha_explainability_2026q3.json"
+RELEASE_PATH = ROOT / "artifacts" / "active_release.json"
+DRIFT_LOG_PATH = ROOT / "artifacts" / "monitoring" / "drift_log.csv"
+
+HUB_ROAD_COL = {
+    "bkc": "road_tt_bkc_min",
+    "lower_parel": "road_tt_lower_parel_min",
+    "thane_wagle": "road_tt_thane_wagle_min",
+    "airoli": "road_tt_airoli_min",
+    "belapur": "road_tt_belapur_min",
+    "nmia": "road_tt_nmia_min",
+}
+
+AFFORDABLE_CARPET_SQFT_MAX = 645.83  # 60 sq.m metro carpet-area cap
+AFFORDABLE_PRICE_MAX_INR = 4_500_000.0  # ₹45 lakh pre-tax cap
+
+
+class DealCalculatorRequest(BaseModel):
+    carpet_area_sqft: float = Field(750.0, ge=200.0, le=10000.0, description="Flat carpet area in sq.ft.")
+    quoted_price_sqft: float | None = Field(
+        None, ge=1500.0, le=150000.0, description="Seller quoted ₹/sqft (defaults to hex observed or fair price)"
+    )
+    buyer_type: Literal["male", "female_sole", "joint_mf", "joint_ff"] = "male"
+    property_status: Literal["ready", "under_construction"] = "ready"
+    down_payment_pct: float = Field(20.0, ge=10.0, le=100.0)
+    loan_interest_rate_pct: float = Field(8.75, ge=5.0, le=16.0, description="Annual floating loan rate (%)")
+    loan_tenure_years: int = Field(20, ge=1, le=30)
+    delay_projects: list[str] = Field(
+        default_factory=list,
+        description="Optional 2026-2029 project_ids to delay past 2029 (empty = all upcoming infra delayed)",
+    )
+
+
+class RecommendRequest(BaseModel):
+    max_budget_lakhs: float = Field(..., ge=15.0, le=2000.0, description="Max budget in ₹ Lakhs")
+    include_closing_costs_in_budget: bool = Field(
+        False, description="If true, reserves ~7.5% for stamp duty/registration inside max_budget_lakhs"
+    )
+    min_carpet_sqft: float = Field(650.0, ge=250.0, le=5000.0)
+    work_hub: Literal["any", "bkc", "lower_parel", "thane_wagle", "airoli", "belapur", "nmia"] = "any"
+    max_commute_min: float = Field(55.0, ge=10.0, le=150.0)
+    corridors: list[str] | None = Field(None, description="Optional corridor whitelist")
+    include_frontier: bool = False
+    exclude_high_flood: bool = True
+    max_rera_delay_pct: float = Field(45.0, ge=0.0, le=100.0)
+    priority: Literal["balanced", "growth", "value", "livability", "low_risk"] = "balanced"
+    limit: int = Field(5, ge=1, le=20)
 
 
 def _clean_json(obj: Any) -> Any:
@@ -34,23 +85,85 @@ def _clean_json(obj: Any) -> Any:
     if isinstance(obj, (np.floating, float)):
         v = float(obj)
         return None if (math.isnan(v) or math.isinf(v)) else v
-    if isinstance(obj, (np.integer, int)):
-        return int(obj)
     if isinstance(obj, (np.bool_, bool)):
         return bool(obj)
+    if isinstance(obj, (np.integer, int)):
+        return int(obj)
     if pd.isna(obj):
         return None
     return obj
+
+
+def _q_int(q_str: Any) -> int | None:
+    if q_str is None or pd.isna(q_str):
+        return None
+    s = str(q_str).strip()
+    if len(s) < 6 or "Q" not in s:
+        return None
+    return int(s[:4]) * 4 + (int(s[-1]) - 1)
+
+
+def _solve_annual_irr(monthly_cashflows: list[float]) -> float | None:
+    """Solve annualized IRR (%) from monthly cashflows via bisection; returns None if undefined."""
+    cf = np.asarray(monthly_cashflows, dtype=np.float64)
+    if cf.size < 2 or not (np.any(cf < 0) and np.any(cf > 0)):
+        return None
+
+    t = np.arange(cf.size, dtype=np.float64)
+
+    def npv(r_m: float) -> float:
+        return float(np.sum(cf / ((1.0 + r_m) ** t)))
+
+    lo, hi = -0.30, 0.30
+    f_lo, f_hi = npv(lo), npv(hi)
+    if f_lo * f_hi > 0:
+        return None
+
+    for _ in range(80):
+        mid = 0.5 * (lo + hi)
+        f_mid = npv(mid)
+        if abs(f_mid) < 1e-6:
+            lo = hi = mid
+            break
+        if f_lo * f_mid <= 0:
+            hi, f_hi = mid, f_mid
+        else:
+            lo, f_lo = mid, f_mid
+
+    r_m = 0.5 * (lo + hi)
+    annual = ((1.0 + r_m) ** 12 - 1.0) * 100.0
+    return round(float(annual), 2) if np.isfinite(annual) else None
+
+
+def _compute_emi_and_balance(
+    principal: float, annual_rate_pct: float, tenure_years: int, after_months: int = 36
+) -> tuple[float, float]:
+    if principal <= 0.0:
+        return 0.0, 0.0
+    r = (annual_rate_pct / 100.0) / 12.0
+    n = tenure_years * 12
+    k = min(after_months, n)
+    if r <= 0.0:
+        emi = principal / n
+        rem = principal * (1.0 - k / n)
+        return emi, max(0.0, rem)
+    pow_n = (1.0 + r) ** n
+    pow_k = (1.0 + r) ** k
+    emi = principal * r * pow_n / (pow_n - 1.0)
+    rem = principal * (pow_n - pow_k) / (pow_n - 1.0)
+    return float(emi), max(0.0, float(rem))
 
 
 class ArtifactStore:
     def __init__(self) -> None:
         self.live_df: pd.DataFrame | None = None
         self.attn_df: pd.DataFrame | None = None
+        self.explain_bundle: dict[str, Any] | None = None
         self.panel_df: pd.DataFrame | None = None
         self.hex_gdf: gpd.GeoDataFrame | None = None
         self.infra_df: pd.DataFrame | None = None
-        self.explain_bundle: dict[str, Any] | None = None
+        self.road_df: pd.DataFrame | None = None
+        self.last_reloaded_utc: str = datetime.now(timezone.utc).isoformat()
 
     def load(self) -> None:
         if LIVE_PATH.exists():
@@ -73,6 +186,9 @@ class ArtifactStore:
             self.hex_gdf = gpd.read_parquet(HEXES_PATH)
         if INFRA_PATH.exists():
             self.infra_df = pd.read_parquet(INFRA_PATH)
+        if ROAD_PATH.exists():
+            self.road_df = pd.read_parquet(ROAD_PATH)
+        self.last_reloaded_utc = datetime.now(timezone.utc).isoformat()
 
     def require_live(self) -> pd.DataFrame:
         if self.live_df is None:
@@ -103,8 +219,8 @@ app = FastAPI(
     title="UrbanAlpha MMR Real Estate Intelligence API",
     description=(
         "Zero-price physical Fair-Value AVM (ST-GATv2 + CatBoost + Hex-Grouped CQR), "
-        "Mitigated Out-of-Hex Trees 2026-2029 Next-Boom Engine, and Double Machine Learning "
-        "Causal Infrastructure & Risk Uplift for the Mumbai Metropolitan Region."
+        "Mitigated Out-of-Hex Trees 2026-2029 Next-Boom Engine, Grouped TreeSHAP & LOPO Explainability, "
+        "MMR Deal/IRR Calculator, Buyer Matchmaker, and Double Machine Learning Causal Attribution."
     ),
     version="2.2.0",
     lifespan=lifespan,
@@ -127,12 +243,12 @@ def health() -> dict:
         "artifacts": {
             "live_e3_and_boom": LIVE_PATH.exists(),
             "gatv2_attention": ATTN_PATH.exists(),
+            "explainability": EXPLAIN_PATH.exists(),
             "master_panel": PANEL_PATH.exists(),
             "infra_milestones": INFRA_PATH.exists(),
             "phase4_benchmarks": BENCH_P4_PATH.exists(),
             "phase5_causal": CAUSAL_PATH.exists(),
             "boom_v2_backtest": BOOM_V2_PATH.exists(),
-            "explainability": EXPLAIN_PATH.exists(),
         },
         "hex_count": int(len(store.live_df)) if store.live_df is not None else 0,
     }
@@ -169,6 +285,88 @@ def get_infrastructure() -> dict:
         "project_count": int(store.infra_df["project_id"].nunique()),
         "milestone_count": int(len(store.infra_df)),
         "milestones": _clean_json(store.infra_df[avail].to_dict(orient="records")),
+    }
+
+
+@app.get("/api/v1/infrastructure/geojson")
+def get_infrastructure_geojson(
+    status: str | None = Query(None, description="OPEN, CATALYST_2026_2029, or PIPELINE_POST_2029"),
+    mode: str | None = Query(None, description="metro, expressway, sea_link, airport, etc."),
+) -> dict:
+    """GeoJSON FeatureCollection of MMR project LineStrings + 61 station Points color-ready by status."""
+    if store.infra_df is None:
+        store.load()
+    if store.infra_df is None:
+        raise HTTPException(status_code=503, detail="infra_events.parquet not loaded.")
+
+    t_now = _q_int("2026Q3")
+    t_horizon = _q_int("2029Q4")
+    features: list[dict] = []
+    matched_projects: set[str] = set()
+
+    for pid, grp in store.infra_df.groupby("project_id"):
+        g = grp.sort_values("station_order") if "station_order" in grp.columns else grp
+        first = g.iloc[0]
+        act_q = first.get("actual_open_q")
+        plan_q = first.get("planned_open_q")
+        act_i = _q_int(act_q)
+        plan_i = _q_int(plan_q)
+
+        if act_i is not None and act_i <= t_now:
+            proj_status = "OPEN"
+        elif plan_i is not None and plan_i <= t_horizon:
+            proj_status = "CATALYST_2026_2029"
+        else:
+            proj_status = "PIPELINE_POST_2029"
+
+        proj_mode = str(first.get("mode", "metro"))
+        if status and proj_status.upper() != status.upper():
+            continue
+        if mode and proj_mode.lower() != mode.lower():
+            continue
+
+        matched_projects.add(str(pid))
+        coords = [[float(r.lon), float(r.lat)] for r in g.itertuples(index=False)]
+        shared_props = _clean_json({
+            "project_id": pid,
+            "project_name": first.get("project_name", pid),
+            "mode": proj_mode,
+            "status": proj_status,
+            "announced_q": first.get("announced_q"),
+            "construction_start_q": first.get("construction_start_q"),
+            "planned_open_q": plan_q,
+            "actual_open_q": act_q,
+            "hub_time_reduction_pct": first.get("hub_time_reduction_pct"),
+        })
+
+        if len(coords) >= 2:
+            features.append({
+                "type": "Feature",
+                "geometry": {"type": "LineString", "coordinates": coords},
+                "properties": {**shared_props, "feature_type": "corridor", "station_count": len(coords)},
+            })
+
+        for r in g.itertuples(index=False):
+            features.append({
+                "type": "Feature",
+                "geometry": {"type": "Point", "coordinates": [float(r.lon), float(r.lat)]},
+                "properties": _clean_json({
+                    **shared_props,
+                    "feature_type": "milestone",
+                    "station_order": getattr(r, "station_order", None),
+                    "station_name": getattr(r, "station_name", None),
+                    "h3_id": getattr(r, "h3_id", None),
+                }),
+            })
+
+    corridor_count = sum(1 for f in features if f["properties"]["feature_type"] == "corridor")
+    milestone_count = sum(1 for f in features if f["properties"]["feature_type"] == "milestone")
+    return {
+        "type": "FeatureCollection",
+        "project_count": len(matched_projects),
+        "corridor_count": corridor_count,
+        "milestone_count": milestone_count,
+        "features": features,
     }
 
 
@@ -331,7 +529,7 @@ def top_value_opportunities(
 
 @app.get("/api/v1/hexes/geojson")
 def get_hexes_geojson(corridor: str | None = Query(None)) -> dict:
-    """Return GeoJSON FeatureCollection of all 209 MMR H3 hexes for deck.gl / Mapbox / Leaflet."""
+    """Return GeoJSON FeatureCollection of all 209 MMR H3 hexes for deck.gl / MapLibre."""
     live = store.require_live()
     if store.hex_gdf is None:
         raise HTTPException(status_code=503, detail="Hex geometry file mmr_hexes.parquet not loaded.")
@@ -353,7 +551,7 @@ def get_hexes_geojson(corridor: str | None = Query(None)) -> dict:
 
 @app.get("/api/v1/hex/{h3_id}")
 def get_hex_detail(h3_id: str) -> dict:
-    """Full micro-market dossier: E3 Fair Value + CQR, 2029 Boom projection, GATv2 spillovers, and 2019-2026 history."""
+    """Full micro-market dossier: E3 Fair Value + CQR, 2029 forecast, SHAP explainability, GATv2 spillovers, 32Q history."""
     live = store.require_live()
     row_df = live[live["h3_id"] == h3_id]
     if row_df.empty:
@@ -374,10 +572,11 @@ def get_hex_detail(h3_id: str) -> dict:
     return {
         "h3_id": h3_id,
         "summary": summary,
+        "explainability": _clean_json(store.get_hex_explainability(h3_id)),
         "gatv2_spatial_spillovers": spillovers,
         "quarterly_history": history,
-        "explainability": _clean_json(store.get_hex_explainability(h3_id)),
     }
+
 
 @app.get("/api/v1/hex/{h3_id}/stress-test")
 def stress_test_hex_delays(
@@ -431,7 +630,6 @@ def stress_test_hex_delays(
         rerate_drop = sum(float(cat_map[p]["rerating_contrib_pct"]) for p in delayed if p in cat_map)
         commute_loss = min(base_commute, sum(float(cat_map[p]["commute_saved_min"]) for p in delayed if p in cat_map))
         raw_stressed = base_rerate - rerate_drop
-        # Keep multi-project delay bounded between physical-only floor and baseline ceiling
         lo_b = min(base_rerate, phys_only_rerate)
         hi_b = max(base_rerate, phys_only_rerate)
         stressed_rerate = float(np.clip(raw_stressed, lo_b, hi_b))
@@ -469,6 +667,291 @@ def stress_test_hex_delays(
             "proj_2029_delta_sqft": round(stressed_proj - base_proj, 0),
             "commute_loss_min": round(commute_loss, 2),
         },
+    })
+
+
+@app.post("/api/v1/hex/{h3_id}/deal-calculator")
+def deal_calculator(h3_id: str, req: DealCalculatorRequest) -> dict:
+    """Compute FY 2026-27 Maharashtra statutory closing costs, EMI vs rent, fair-value verdict, and 3Y IRR."""
+    live = store.require_live()
+    row_df = live[live["h3_id"] == h3_id]
+    if row_df.empty:
+        raise HTTPException(status_code=404, detail=f"H3 hex '{h3_id}' not found in MMR grid.")
+
+    row = row_df.iloc[0]
+    fair_q10 = float(row["fair_q10_sqft"])
+    fair_q50 = float(row["fair_q50_sqft"])
+    fair_q90 = float(row["fair_q90_sqft"])
+    obs_sqft = float(row["obs_price_sqft"]) if pd.notna(row["obs_price_sqft"]) else None
+    quoted_sqft = float(req.quoted_price_sqft) if req.quoted_price_sqft is not None else (obs_sqft or fair_q50)
+
+    agreement_val = quoted_sqft * req.carpet_area_sqft
+
+    # FY 2026-27 outer-MMR Municipal Corporations: 7% Male/Joint(M+F), 6% Female Sole/Two Women
+    is_female_concession = req.buyer_type in ("female_sole", "joint_ff")
+    stamp_duty_pct = 6.0 if is_female_concession else 7.0
+    stamp_duty_inr = agreement_val * (stamp_duty_pct / 100.0)
+    registration_inr = min(agreement_val * 0.01, 30_000.0)
+
+    if req.property_status == "ready":
+        gst_pct = 0.0
+    elif req.carpet_area_sqft <= AFFORDABLE_CARPET_SQFT_MAX and agreement_val <= AFFORDABLE_PRICE_MAX_INR:
+        gst_pct = 1.0
+    else:
+        gst_pct = 5.0
+    gst_inr = agreement_val * (gst_pct / 100.0)
+
+    closing_costs_inr = stamp_duty_inr + registration_inr + gst_inr
+    all_in_cost_inr = agreement_val + closing_costs_inr
+
+    down_payment_inr = agreement_val * (req.down_payment_pct / 100.0)
+    loan_principal_inr = max(0.0, agreement_val - down_payment_inr)
+    upfront_cash_inr = down_payment_inr + closing_costs_inr
+
+    monthly_emi, rem_loan_36 = _compute_emi_and_balance(
+        loan_principal_inr, req.loan_interest_rate_pct, req.loan_tenure_years, after_months=36
+    )
+
+    rent_sqft = float(row["rent_per_sqft"]) if pd.notna(row.get("rent_per_sqft")) else (fair_q50 * 0.0024)
+    gross_monthly_rent = rent_sqft * req.carpet_area_sqft
+    net_monthly_rent = gross_monthly_rent * 0.85  # 15% maintenance & vacancy haircut
+    gross_yield_pct = (gross_monthly_rent * 12.0 / agreement_val) * 100.0
+
+    fair_val_inr = fair_q50 * req.carpet_area_sqft
+    vs_fair_inr = agreement_val - fair_val_inr
+    vs_fair_pct = (quoted_sqft / fair_q50 - 1.0) * 100.0
+    if quoted_sqft <= fair_q50 * 0.95:
+        verdict = "STRONG_DEAL"
+    elif quoted_sqft <= fair_q50 * 1.05:
+        verdict = "FAIR_PRICE"
+    elif quoted_sqft <= fair_q90:
+        verdict = "RICH_NEGOTIATE"
+    else:
+        verdict = "OVERPRICED_ABOVE_CQR90"
+
+    rerate_base = float(row.get("ooh_rerating_3y_pct", 0.0) or 0.0)
+    exp = store.get_hex_explainability(h3_id) or {}
+    cat_info = exp.get("catalyst_attribution", {})
+    phys_only_rerate = float(cat_info.get("physical_only_rerating_3y_pct", rerate_base))
+
+    if req.delay_projects:
+        cat_map = {c["project_id"]: c for c in cat_info.get("catalysts", [])}
+        valid_pids = {
+            p["project_id"] for p in (store.explain_bundle or {}).get("opening_projects_2026_2029", [])
+        }
+        req_pids = [p.strip().upper() for p in req.delay_projects if p.strip()]
+        bad = [p for p in req_pids if valid_pids and p not in valid_pids]
+        if bad:
+            raise HTTPException(status_code=400, detail=f"Invalid delay_projects: {bad}")
+        drop = sum(float(cat_map[p]["rerating_contrib_pct"]) for p in req_pids if p in cat_map)
+        lo_b, hi_b = min(rerate_base, phys_only_rerate), max(rerate_base, phys_only_rerate)
+        delayed_rerate = float(np.clip(rerate_base - drop, lo_b, hi_b))
+        delay_label = f"Delayed: {', '.join(req_pids)}"
+    else:
+        delayed_rerate = phys_only_rerate
+        delay_label = "All 2026-2029 Infra Delayed (Organic Build-Out Only)"
+
+    def eval_scenario(name: str, exit_sqft: float, desc: str) -> dict:
+        exit_val = exit_sqft * req.carpet_area_sqft
+        unlev_cf = [-all_in_cost_inr] + [net_monthly_rent] * 35 + [net_monthly_rent + exit_val]
+        lev_cf = (
+            [-upfront_cash_inr]
+            + [net_monthly_rent - monthly_emi] * 35
+            + [net_monthly_rent - monthly_emi + (exit_val - rem_loan_36)]
+        )
+        net_equity_exit = exit_val - rem_loan_36
+        total_lev_profit = sum(lev_cf)
+        return {
+            "scenario": name,
+            "description": desc,
+            "exit_2029_sqft": round(exit_sqft, 0),
+            "exit_property_value_inr": round(exit_val, 0),
+            "remaining_loan_month36_inr": round(rem_loan_36, 0),
+            "net_equity_at_exit_inr": round(net_equity_exit, 0),
+            "total_net_profit_levered_inr": round(total_lev_profit, 0),
+            "unlevered_irr_3y_pct": _solve_annual_irr(unlev_cf),
+            "levered_irr_3y_pct": _solve_annual_irr(lev_cf),
+        }
+
+    scenarios = [
+        eval_scenario("base_2029", fair_q50 * (1.0 + rerate_base / 100.0), f"E3 Fair Value + {rerate_base:+.1f}% OOH 3Y Re-Rating"),
+        eval_scenario("infra_delayed", fair_q50 * (1.0 + delayed_rerate / 100.0), f"{delay_label} ({delayed_rerate:+.1f}%)"),
+        eval_scenario("downside_cqr10", fair_q10 * (1.0 + min(delayed_rerate, rerate_base) / 100.0), "CQR 10th-percentile downside band"),
+        eval_scenario("upside_cqr90", fair_q90 * (1.0 + max(rerate_base, 0.0) / 100.0), "CQR 90th-percentile upside band"),
+    ]
+
+    return _clean_json({
+        "h3_id": h3_id,
+        "locality_label": row["locality_label"],
+        "corridor": row["corridor"],
+        "inputs": req.model_dump(),
+        "pricing_verdict": {
+            "quoted_sqft": round(quoted_sqft, 0),
+            "obs_market_sqft": obs_sqft,
+            "fair_q10_sqft": round(fair_q10, 0),
+            "fair_q50_sqft": round(fair_q50, 0),
+            "fair_q90_sqft": round(fair_q90, 0),
+            "overpay_or_discount_inr": round(vs_fair_inr, 0),
+            "overpay_or_discount_pct": round(vs_fair_pct, 2),
+            "verdict": verdict,
+            "flood_risk_flag": row.get("flood_risk_flag"),
+            "rera_extension_rate_pct": round(float(row.get("extension_rate", 0.0) or 0.0) * 100.0, 1),
+        },
+        "cost_breakdown_inr": {
+            "agreement_value": round(agreement_val, 0),
+            "stamp_duty_pct": stamp_duty_pct,
+            "stamp_duty": round(stamp_duty_inr, 0),
+            "registration_fee": round(registration_inr, 0),
+            "gst_pct": gst_pct,
+            "gst": round(gst_inr, 0),
+            "total_closing_costs": round(closing_costs_inr, 0),
+            "all_in_acquisition_cost": round(all_in_cost_inr, 0),
+        },
+        "financing_and_cashflow": {
+            "down_payment_inr": round(down_payment_inr, 0),
+            "upfront_cash_needed_inr": round(upfront_cash_inr, 0),
+            "loan_principal_inr": round(loan_principal_inr, 0),
+            "monthly_emi_inr": round(monthly_emi, 0),
+            "est_gross_monthly_rent_inr": round(gross_monthly_rent, 0),
+            "est_net_monthly_rent_inr": round(net_monthly_rent, 0),
+            "net_monthly_outflow_inr": round(monthly_emi - net_monthly_rent, 0),
+            "gross_rental_yield_pct": round(gross_yield_pct, 2),
+        },
+        "scenarios_3y": scenarios,
+        "assumptions": {
+            "jurisdiction_tax_rule": "FY 2026-27 Maharashtra outer-MMR Municipal Corp (7% Male/Joint, 6% Female Sole; Reg 1% capped at ₹30k)",
+            "net_rent_haircut_pct": 15.0,
+            "exit_brokerage_pct": 0.0,
+        },
+    })
+
+
+@app.post("/api/v1/recommend")
+def recommend_micro_markets(req: RecommendRequest) -> dict:
+    """Rank top matching MMR micro-markets against budget, hub commute, flood, and RERA constraints."""
+    df = store.require_live().copy()
+    if store.road_df is not None:
+        hub_cols = [c for c in HUB_ROAD_COL.values() if c in store.road_df.columns and c not in df.columns]
+        if hub_cols:
+            df = df.merge(store.road_df[["h3_id"] + hub_cols], on="h3_id", how="left")
+
+    budget_inr = req.max_budget_lakhs * 100_000.0
+    eff_agreement_budget = budget_inr / 1.075 if req.include_closing_costs_in_budget else budget_inr
+    max_afford_sqft = eff_agreement_budget / req.min_carpet_sqft
+
+    if req.work_hub != "any" and HUB_ROAD_COL[req.work_hub] in df.columns:
+        commute_col = HUB_ROAD_COL[req.work_hub]
+    else:
+        commute_col = "road_min_job_hub_min" if "road_min_job_hub_min" in df.columns else "road_avg_hub_min"
+
+    df["calc_ref_sqft"] = df["obs_price_sqft"].fillna(df["fair_q50_sqft"])
+    df["calc_hub_commute_min"] = df[commute_col].fillna(df["road_avg_hub_min"])
+    df["calc_rera_delay_pct"] = df["extension_rate"].fillna(0.0) * 100.0
+
+    pool = df.copy()
+    if not req.include_frontier:
+        pool = pool[pool["market_segment"] == "LIQUID"]
+    if req.corridors:
+        allowed = {c.strip().lower() for c in req.corridors}
+        pool = pool[pool["corridor"].str.lower().isin(allowed)]
+
+    after_scope = len(pool)
+    m_budget = pool["calc_ref_sqft"] <= max_afford_sqft
+    m_commute = pool["calc_hub_commute_min"] <= req.max_commute_min
+    m_flood = (pool["flood_risk_flag"] != "HIGH_FLOOD") if req.exclude_high_flood else pd.Series(True, index=pool.index)
+    m_rera = pool["calc_rera_delay_pct"] <= req.max_rera_delay_pct
+
+    matched = pool[m_budget & m_commute & m_flood & m_rera].copy()
+    relaxed = False
+    relax_note = None
+
+    if matched.empty and not pool.empty:
+        relaxed = True
+        relax_note = "Zero strict matches; showing closest alternatives within +15% budget and +15 min commute."
+        m_b2 = pool["calc_ref_sqft"] <= max_afford_sqft * 1.15
+        m_c2 = pool["calc_hub_commute_min"] <= req.max_commute_min + 15.0
+        matched = pool[m_b2 & m_c2 & m_flood].copy()
+
+    if matched.empty:
+        return _clean_json({
+            "filters": req.model_dump(),
+            "implied_max_price_sqft": round(max_afford_sqft, 0),
+            "commute_metric_used": commute_col,
+            "pool_checked": after_scope,
+            "strict_matches": 0,
+            "relaxed_fallback": relaxed,
+            "note": "No micro-markets matched even after relaxing budget/commute by 15%. Try increasing budget or commute cap.",
+            "recommendations": [],
+        })
+
+    weights_map = {
+        "balanced":   (0.30, 0.25, 0.20, 0.15, 0.10),
+        "growth":     (0.50, 0.15, 0.10, 0.10, 0.15),
+        "value":      (0.20, 0.45, 0.15, 0.10, 0.10),
+        "livability": (0.15, 0.15, 0.40, 0.15, 0.15),
+        "low_risk":   (0.15, 0.15, 0.15, 0.40, 0.15),
+    }
+    w_growth, w_val, w_liv, w_safe, w_comm = weights_map[req.priority]
+
+    def pct_rank(s: pd.Series, asc: bool = True) -> pd.Series:
+        if len(s) <= 1:
+            return pd.Series(1.0, index=s.index)
+        return s.rank(pct=True, ascending=asc).fillna(0.5)
+
+    s_growth = pct_rank(matched["total_implied_upside_3y_pct"].fillna(matched["ooh_rerating_3y_pct"]))
+    s_val = pct_rank(matched["value_gap_pct"].fillna(0.0))
+    s_liv = pct_rank(matched["osm_livability_index"].fillna(0.0))
+    s_safe = pct_rank(
+        matched["flood_risk_index"].fillna(0.25) + 0.5 * matched["liquidity_risk_score"].fillna(0.25),
+        asc=False,
+    )
+    s_comm = pct_rank(matched["calc_hub_commute_min"], asc=False)
+
+    matched["match_score"] = (
+        (w_growth * s_growth + w_val * s_val + w_liv * s_liv + w_safe * s_safe + w_comm * s_comm) * 100.0
+    ).round(1)
+    matched = matched.sort_values("match_score", ascending=False).head(req.limit)
+
+    recs = []
+    for r in matched.itertuples(index=False):
+        est_ticket_lakhs = round((float(r.calc_ref_sqft) * req.min_carpet_sqft) / 100_000.0, 2)
+        reasons = [
+            f"Est. ₹{est_ticket_lakhs:.1f}L for {int(req.min_carpet_sqft)} sq.ft. (₹{int(round(r.calc_ref_sqft)):,}/sqft)",
+            f"{float(r.calc_hub_commute_min):.1f} min drive to {req.work_hub.upper() if req.work_hub != 'any' else 'nearest job hub'}",
+            f"{float(r.ooh_rerating_3y_pct):+.1f}% 3Y re-rating | {r.flood_risk_flag} flood | {float(r.calc_rera_delay_pct):.0f}% RERA delay",
+        ]
+        recs.append({
+            "h3_id": r.h3_id,
+            "locality_label": r.locality_label,
+            "corridor": r.corridor,
+            "market_segment": r.market_segment,
+            "lat": r.lat,
+            "lon": r.lon,
+            "match_score": r.match_score,
+            "est_ticket_lakhs": est_ticket_lakhs,
+            "obs_price_sqft": r.obs_price_sqft,
+            "fair_q50_sqft": r.fair_q50_sqft,
+            "proj_2029_sqft": r.proj_2029_sqft,
+            "value_gap_pct": r.value_gap_pct,
+            "ooh_rerating_3y_pct": r.ooh_rerating_3y_pct,
+            "total_implied_upside_3y_pct": r.total_implied_upside_3y_pct,
+            "hub_commute_min": round(float(r.calc_hub_commute_min), 1),
+            "flood_risk_index": r.flood_risk_index,
+            "flood_risk_flag": r.flood_risk_flag,
+            "rera_delay_pct": round(float(r.calc_rera_delay_pct), 1),
+            "investment_tier": r.investment_tier,
+            "match_reasons": reasons,
+        })
+
+    return _clean_json({
+        "filters": req.model_dump(),
+        "implied_max_price_sqft": round(max_afford_sqft, 0),
+        "commute_metric_used": commute_col,
+        "pool_checked": after_scope,
+        "strict_matches": int((m_budget & m_commute & m_flood & m_rera).sum()),
+        "relaxed_fallback": relaxed,
+        "note": relax_note,
+        "recommendations": recs,
     })
 
 
@@ -567,3 +1050,63 @@ def compare_hexes(
         "winner_by_metric": winners,
         "hexes": items,
     }
+
+
+@app.get("/api/v1/monitoring/status")
+def get_monitoring_status() -> dict:
+    """Return active model release metadata, live artifact freshness, and drift audit log."""
+    active_release = None
+    if RELEASE_PATH.exists():
+        active_release = json.loads(RELEASE_PATH.read_text(encoding="utf-8"))
+
+    drift_history = []
+    if DRIFT_LOG_PATH.exists():
+        drift_history = pd.read_csv(DRIFT_LOG_PATH).tail(12).to_dict(orient="records")
+
+    live = store.require_live()
+    obs = live.dropna(subset=["obs_price_sqft", "fair_q50_sqft"])
+    live_mdape = (
+        float(np.median(np.abs(obs["fair_q50_sqft"] - obs["obs_price_sqft"]) / obs["obs_price_sqft"]) * 100.0)
+        if not obs.empty
+        else None
+    )
+    live_cov80 = (
+        float(((obs["obs_price_sqft"] >= obs["fair_q10_sqft"]) & (obs["obs_price_sqft"] <= obs["fair_q90_sqft"])).mean())
+        if not obs.empty
+        else None
+    )
+
+    return _clean_json({
+        "service_version": app.version,
+        "last_reloaded_utc": store.last_reloaded_utc,
+        "active_release": active_release or {"release_id": "local_unversioned", "as_of_quarter": "2026Q3"},
+        "live_snapshot_health": {
+            "total_hexes": int(len(live)),
+            "observed_liquid_hexes": int(len(obs)),
+            "live_ooh_mdape_pct": round(live_mdape, 2) if live_mdape is not None else None,
+            "live_cqr_cov80": round(live_cov80, 4) if live_cov80 is not None else None,
+            "explainability_loaded": store.explain_bundle is not None,
+        },
+        "drift_log_recent": drift_history,
+    })
+
+
+@app.post("/api/v1/admin/reload")
+def admin_reload_artifacts(x_admin_token: str | None = Header(default=None)) -> dict:
+    """Zero-downtime in-memory artifact reload triggered after gated continuous retraining."""
+    expected = os.getenv("URBANALPHA_ADMIN_TOKEN", "dev-reload-token")
+    if not x_admin_token or x_admin_token != expected:
+        raise HTTPException(status_code=401, detail="Invalid or missing X-Admin-Token header.")
+
+    store.load()
+    active_id = "local_unversioned"
+    if RELEASE_PATH.exists():
+        active_id = json.loads(RELEASE_PATH.read_text(encoding="utf-8")).get("release_id", active_id)
+
+    return _clean_json({
+        "status": "reloaded",
+        "reloaded_at_utc": store.last_reloaded_utc,
+        "active_release_id": active_id,
+        "hex_count": int(len(store.live_df)) if store.live_df is not None else 0,
+        "explainability_loaded": store.explain_bundle is not None,
+    })
