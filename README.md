@@ -12,7 +12,11 @@
 [![H3 Grid](https://img.shields.io/badge/H3%20Grid-209%20hexes%20%C3%97%2032Q-1e293b?style=flat-square)](#2-data-ingestion--spatial-panel-assembly)
 [![Tests](https://img.shields.io/badge/pytest-19%2F19%20passing-16a34a?style=flat-square&logo=pytest&logoColor=white)](#verification-checklist)
 
-[Geographic Coverage](#geographic-coverage-maharashtra--5-active-regions) • [Plain-English Accuracy](#how-well-does-it-work-in-plain-english) • [Architecture Diagrams](#system-architecture) • [Explainability & Deal Tools](#7-explainability-delay-stress-testing--decision-tools) • [Gated Retraining](#9-gated-continuous-retraining--zero-downtime-hot-reload) • [Benchmarks](#audited-benchmarks) • [Quickstart](#quickstart-windows--powershell--uv) • [API v2.3.0](#api-v230-multi-region-endpoints)
+[Website Gallery](#website-interface--visual-walkthrough) • [Geographic Coverage](#geographic-coverage-maharashtra--5-active-regions) • [Plain-English Accuracy](#how-well-does-it-work-in-plain-english) • [Architecture Diagrams](#system-architecture) • [Explainability & Deal Tools](#7-explainability-delay-stress-testing--decision-tools) • [Gated Retraining](#9-gated-continuous-retraining--zero-downtime-hot-reload) • [Benchmarks](#audited-benchmarks) • [Quickstart](#quickstart-windows--powershell--uv) • [API v2.3.0](#api-v230-multi-region-endpoints)
+
+<br/>
+
+![UrbanAlpha Story & 3D MMR WebGL Map](assets/screenshots/01_story_hero.png)
 
 </div>
 
@@ -22,7 +26,7 @@
 
 | Track | Start Here |
 | :--- | :--- |
-| **New reader / Buyer / Investor** | [Geographic Coverage](#geographic-coverage-maharashtra--5-active-regions) → [The Problem](#the-problem-we-are-trying-to-solve) → [How Well Does It Work?](#how-well-does-it-work-in-plain-english) |
+| **New reader / Buyer / Investor** | [Website Gallery](#website-interface--visual-walkthrough) → [Geographic Coverage](#geographic-coverage-maharashtra--5-active-regions) → [The Problem](#the-problem-we-are-trying-to-solve) → [How Well Does It Work?](#how-well-does-it-work-in-plain-english) |
 | **ML & Data-Science Reviewer** | [End-to-End Architecture](#1-end-to-end-system-architecture) → [E3 Fair-Value AVM](#3-current-fair-value-engine-e3--hex-grouped-cqr) → [Boom Engine v2.2](#4-boom-engine-v22-causal-replay--ooh-trees-counterfactual) → [Leakage Kill-Test](#6-the-leakage-kill-test-audit) → [Explainability](#7-explainability-delay-stress-testing--decision-tools) |
 | **Backend / Frontend / MLOps Engineer** | [Gated Continuous Retraining](#9-gated-continuous-retraining--zero-downtime-hot-reload) → [Request Lifecycle](#10-fastapi-serving-layer--request-lifecycle) → [Repository Structure](#repository-structure) → [API v2.3.0](#api-v230-multi-region-endpoints) |
 
@@ -82,6 +86,52 @@ Buying or investing in MMR real estate usually comes with three frustrating blin
 * **Homebuyers** checking whether a quoted price in Thane, Navi Mumbai, Panvel, Kalyan–Dombivli, Mira–Bhayandar, Vasai–Virar, or Bhiwandi matches neighborhood fundamentals, calculating exact stamp duty/EMI, and filtering out flood or RERA-delay pockets.
 * **Long-term investors & analysts** comparing liquid active suburbs against earlier-stage frontier pockets, stress-testing 2026–2029 metro/tunnel delays, and comparing 2–5 neighborhoods side-by-side.
 * **ML & data-science reviewers** exploring an end-to-end geospatial, graph-ML, causal-inference, explainability, and gated-CT system that documents its own leakage audits rather than hiding them.
+
+---
+
+## Website Interface & Visual Walkthrough
+
+Every view in the web app (`http://localhost:5173`) shares one live MapLibre + deck.gl WebGL canvas and connects directly to the FastAPI v2.3.0 backend (`http://127.0.0.1:8000`). Use the top navigation bar to switch across views, the **Region Switcher** (`MMR`, `Pune`, `Nagpur`, `Nashik`, `Sambhajinagar`), or global locality/H3 search.
+
+### 1. Story Map Lenses & Live Micro-Market Screener
+
+- **Story Map Lenses (`#/`):** Scrolling through the narrative shifts the same 3D hex map across fair-value gap (jade = undervalued, vermilion = rich), scheduled `2026–2029` metro/expressway corridors (marigold), 3-year re-rating, and flood risk spikes.
+- **Screener (`#/screener`):** Switch between `Investable alpha`, `Structural boom`, `Value gap today`, and `Frontier discovery`, filter by corridor or `Exclude HIGH_FLOOD`, and read each row's dual split-bar (today's entry gap vs. modelled 3-year upside).
+
+| Story — Infrastructure & Map Lenses (`#/`) | Screener — 3D Alpha Map & Lenses (`#/screener`) |
+| :---: | :---: |
+| ![Story Infrastructure Corridors](assets/screenshots/02_story_lenses.png) | ![Screener Hero 3D Map](assets/screenshots/03_screener_hero.png) |
+
+| Screener — Ranked Split-Bars & Flood Filters (`#/screener`) | Discovery — 36-District Statewide Radar (`#/discovery`) |
+| :---: | :---: |
+| ![Screener Ranked Table](assets/screenshots/04_screener_table.png) | ![Statewide 36-District Discovery](assets/screenshots/05_discovery.png) |
+
+- **Discovery (`#/discovery`):** Scans **8,841** larger H3 Res-6 cells across all **36 Maharashtra districts** using satellite build-up, nightlights, terrain slope, and expressway gravity, highlighting **127** auto-detected frontier clusters and blind held-out landmark validations.
+
+### 2. Micro-Market Dossier, TreeSHAP & Deal Underwriting
+
+Click any hexagon or search hit to open its full Dossier (`#/dossier/:h3_id`):
+
+| Dossier Hero & ST-GATv2 Spillovers (`#/dossier/...`) | Rupee TreeSHAP Waterfall & 32Q Telemetry |
+| :---: | :---: |
+| ![Dossier Hero and ST-GATv2 Arcs](assets/screenshots/06_dossier_hero.png) | ![TreeSHAP Waterfall and 32Q Telemetry](assets/screenshots/07_dossier_shap_telemetry.png) |
+
+| FY 2026–27 Deal & 3Y Net IRR Calculator | Constraint Matchmaker (`#/matchmaker`) |
+| :---: | :---: |
+| ![Deal Calculator and 3Y Net IRR](assets/screenshots/08_dossier_deal_irr.png) | ![Constraint Matchmaker with Airoli IT](assets/screenshots/09_matchmaker.png) |
+
+- **TreeSHAP & Telemetry:** Reconciles base MMR rate plus seven physical driver buckets down to exact fair rupee `q50`, paired with interactive `2019Q1–2026Q4` satellite, VIIRS nightlight, and MahaRERA trends.
+- **Deal Calculator & LOPO Stress Test:** Toggle `2026–2029` metro/tunnel delays to isolate organic growth, then compute FY 2026–27 all-in cash outlay (including female buyer stamp-duty rebate and GST), monthly EMI vs. net rent, and 4 Net IRR scenarios.
+- **Matchmaker (`#/matchmaker`):** Filter cells by rupee ticket budget, minimum carpet area, OSRM road commute to your workplace hub (`BKC`, `Airoli IT`, etc.), and flood/delay tolerance.
+
+### 3. Side-by-Side Compare & Gated Model Audit
+
+| Compare — Marigold `BEST` Beacons (`#/compare`) | Audit — CQR Gauge & 7 Promotion Gates (`#/audit`) |
+| :---: | :---: |
+| ![Compare Matrix with BEST Beacons](assets/screenshots/10_compare.png) | ![Audit CQR Gauge and Promotion Gates](assets/screenshots/11_audit.png) |
+
+- **Compare (`#/compare`):** Line up 2–5 shortlisted neighbourhoods side by side; marigold `BEST` badges immediately mark the leader on asking rate, value gap, 3-year re-rating, commute time, and flood safety.
+- **Audit (`#/audit`):** Inspect the live active release ID, out-of-hex error (`10.10%`), `80%` CQR coverage gauge (`80.65%` vs. `75%–88%` target band), all 7 automated promotion gates, loaded serving artifacts, and drift history.
 
 ---
 
