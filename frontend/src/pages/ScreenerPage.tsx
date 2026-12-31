@@ -11,6 +11,7 @@ import {
 } from '../lib/platformApi';
 import { EASE, SPRING, reducedMotion, setStage, type Scene } from '../lib/motion';
 import { navigate, setMapFocus, toggleCompare, useCompareIds } from '../lib/router';
+import { useRegionState } from '../lib/regionStore';
 
 type Mode = 'boom_alpha' | 'boom_structural' | 'value_gap' | 'frontier' | 'all';
 
@@ -19,14 +20,12 @@ const MODES: { id: Mode; label: string; scene: Scene; note: string }[] = [
   { id: 'boom_structural', label: 'Structural boom', scene: 'growth', note: 'Price-blind 2026–2029 Out-of-Hex Trees re-rating and build-out score.' },
   { id: 'value_gap', label: 'Value gap today', scene: 'fair', note: 'Observed asking rates trading furthest below E3 intrinsic fair value.' },
   { id: 'frontier', label: 'Frontier discovery', scene: 'growth', note: 'Unpriced outer-MMR zones scored purely from satellite, road and infra catalysts.' },
-  { id: 'all', label: 'All 209 grid', scene: 'fair', note: 'Full MMR H3 inventory sorted by structural boom score.' },
-];
-
-const CORRIDOR_OPTS = [
-  'all', 'thane', 'navi_mumbai', 'panvel', 'kalyan_dombivli', 'mira_bhayandar', 'vasai_virar', 'bhiwandi',
+  { id: 'all', label: 'All region hexes', scene: 'fair', note: 'Full MMR H3 inventory sorted by structural boom score.' },
 ];
 
 export function ScreenerPage() {
+  const { regionId, activeRegion } = useRegionState();
+  const corridorOpts = ['all', ...activeRegion.corridors];
   const [mode, setMode] = useState<Mode>('boom_alpha');
   const [corridor, setCorridor] = useState('all');
   const [excludeFlood, setExcludeFlood] = useState(true);
@@ -39,6 +38,10 @@ export function ScreenerPage() {
   const compareIds = useCompareIds();
 
   const activeMode = MODES.find((m) => m.id === mode)!;
+
+  useEffect(() => {
+    setCorridor('all');
+  }, [regionId]);
 
   useEffect(() => {
     setStage({ scene: activeMode.scene, project: null });
@@ -56,6 +59,7 @@ export function ScreenerPage() {
         let next: ScreenerRow[] = [];
         if (mode === 'boom_alpha') {
           const r = await platformApi.boomScreener({
+            region: regionId,
             segment: 'LIQUID',
             corridor,
             rank_by: 'investable_alpha',
@@ -66,6 +70,7 @@ export function ScreenerPage() {
           next = r.opportunities;
         } else if (mode === 'boom_structural') {
           const r = await platformApi.boomScreener({
+            region: regionId,
             segment: 'LIQUID',
             corridor,
             rank_by: 'structural_boom',
@@ -76,6 +81,7 @@ export function ScreenerPage() {
           next = r.opportunities;
         } else if (mode === 'value_gap') {
           const r = await platformApi.topValue({
+            region: regionId,
             corridor,
             exclude_high_flood: excludeFlood,
             include_frontier: false,
@@ -84,6 +90,7 @@ export function ScreenerPage() {
           next = r.opportunities;
         } else if (mode === 'frontier') {
           const r = await platformApi.boomScreener({
+            region: regionId,
             segment: 'FRONTIER',
             corridor,
             rank_by: 'structural_boom',
@@ -94,10 +101,11 @@ export function ScreenerPage() {
           next = r.opportunities;
         } else {
           const r = await platformApi.listHexes({
+            region: regionId,
             corridor,
             exclude_high_flood: excludeFlood,
             sort_by: 'next_boom_v2_score',
-            limit: 209,
+            limit: 250,
           });
           next = r.items;
         }
@@ -112,11 +120,11 @@ export function ScreenerPage() {
     };
     load();
     return () => { alive = false; };
-  }, [mode, corridor, excludeFlood, excludeOverpriced, attempt]);
+  }, [mode, corridor, excludeFlood, excludeOverpriced, attempt, regionId]);
 
   useEffect(() => {
-    platformApi.corridors().then((r) => setCorridors(r.corridors)).catch(() => undefined);
-  }, []);
+    platformApi.corridors(regionId).then((r) => setCorridors(r.corridors)).catch(() => undefined);
+  }, [regionId]);
 
   return (
     <div className="page">
@@ -142,7 +150,7 @@ export function ScreenerPage() {
       <section className="solid" data-scene="off">
         <div className="toolbar">
           <div className="chips" role="group" aria-label="Filter corridor">
-            {CORRIDOR_OPTS.map((c) => (
+            {corridorOpts.map((c) => (
               <button key={c} aria-pressed={corridor === c} onClick={() => setCorridor(c)}>
                 {corridor === c && <motion.i layoutId="scr-corr" transition={SPRING} />}
                 <span>{c === 'all' ? 'All corridors' : fmtCorridor(c)}</span>

@@ -14,6 +14,7 @@ import {
   type StressTestResponse,
 } from '../lib/platformApi';
 import { EASE, SPRING, gsap, reducedMotion, setStage, useGSAP } from '../lib/motion';
+import { fetchRegions, getActiveRegionId, useRegionState } from '../lib/regionStore';
 import { navigate, setMapFocus, toggleCompare, useCompareIds } from '../lib/router';
 
 type HistMetric = 'price_per_sqft' | 'viirs_rad_mean' | 'ndbi_mean' | 'active_projects';
@@ -122,7 +123,17 @@ function TelemetryChart({ history }: { history: QuarterlyPoint[] }) {
   );
 }
 
+async function fetchTopHexForRegion(regionId: string): Promise<string | null> {
+  const boom = await platformApi.boomScreener({ region: regionId, segment: 'LIQUID', limit: 1 });
+  if (boom.opportunities[0]?.h3_id) return boom.opportunities[0].h3_id;
+  const list = await platformApi.listHexes({ region: regionId, sort_by: 'next_boom_v2_score', limit: 1 });
+  return list.items[0]?.h3_id ?? null;
+}
+
 export function DossierPage({ h3Id }: { h3Id: string | null }) {
+  const { regionId, activeRegion, setRegion } = useRegionState();
+  const prevRegionRef = useRef<string>(regionId);
+
   const [activeId, setActiveId] = useState<string | null>(h3Id);
   const [dossier, setDossier] = useState<HexDossierResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -153,27 +164,53 @@ export function DossierPage({ h3Id }: { h3Id: string | null }) {
 
   const compareIds = useCompareIds();
 
-  // Default to top investable boom hex if opened at bare #/dossier
+  // 1. Default to active region's top investable boom hex if opened at bare #/dossier
   useEffect(() => {
     if (h3Id) {
       setActiveId(h3Id);
       return;
     }
-    platformApi.boomScreener({ segment: 'LIQUID', limit: 1 })
-      .then((r) => {
-        const first = r.opportunities[0]?.h3_id;
-        if (first) {
-          setActiveId(first);
-          navigate(`/dossier/${first}`);
-        }
+    let alive = true;
+    fetchTopHexForRegion(regionId)
+      .then((first) => {
+        if (!alive || !first) return;
+        setActiveId(first);
+        navigate(`/dossier/${first}`);
       })
       .catch((e) => {
+        if (!alive) return;
         setErr(e instanceof Error ? e.message : 'API offline');
         setLoading(false);
       });
-  }, [h3Id, dossierAttempt]);
+    return () => { alive = false; };
+  }, [h3Id, regionId, dossierAttempt]);
 
-  // Fetch dossier & sync MapStage
+  // 2. When user manually switches region in navbar, jump to that region's top hex
+  useEffect(() => {
+    if (prevRegionRef.current === regionId) return;
+    prevRegionRef.current = regionId;
+
+    const currentHexRegion = (dossier?.summary as { region_id?: string } | undefined)?.region_id;
+    if (currentHexRegion === regionId) return;
+
+    let alive = true;
+    setLoading(true);
+    setErr(null);
+    fetchTopHexForRegion(regionId)
+      .then((first) => {
+        if (!alive || !first) return;
+        setActiveId(first);
+        navigate(`/dossier/${first}`);
+      })
+      .catch((e) => {
+        if (!alive) return;
+        setErr(e instanceof Error ? e.message : 'Failed to switch region dossier');
+        setLoading(false);
+      });
+    return () => { alive = false; };
+  }, [regionId, dossier]);
+
+  // 3. Fetch dossier, sync navbar region to direct hex links, & sync MapStage
   useEffect(() => {
     if (!activeId) return;
     let alive = true;
@@ -184,6 +221,16 @@ export function DossierPage({ h3Id }: { h3Id: string | null }) {
       .then((res) => {
         if (!alive) return;
         setDossier(res);
+
+        const hexRegion = (res.summary as { region_id?: string }).region_id;
+        if (hexRegion && hexRegion !== getActiveRegionId()) {
+          void fetchRegions().then(() => {
+            if (!alive) return;
+            prevRegionRef.current = hexRegion;
+            setRegion(hexRegion);
+          });
+        }
+
         setDealIn((prev) => ({
           ...prev,
           quoted_price_sqft: res.summary.obs_price_sqft ?? Math.round(res.summary.fair_q50_sqft),
@@ -201,7 +248,7 @@ export function DossierPage({ h3Id }: { h3Id: string | null }) {
       .catch((e) => alive && setErr(e instanceof Error ? e.message : 'Failed to load dossier'))
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
-  }, [activeId, dossierAttempt]);
+  }, [activeId, dossierAttempt, setRegion]);
 
   // Live LOPO stress test whenever delayed projects toggle
   useEffect(() => {
@@ -248,6 +295,17 @@ export function DossierPage({ h3Id }: { h3Id: string | null }) {
   const toggleDelay = (pid: string) =>
     setDelayed((cur) => (cur.includes(pid) ? cur.filter((x) => x !== pid) : [...cur, pid]));
 
+  const hexRegionId = (dossier?.summary as { region_id?: string } | undefined)?.region_id ?? regionId;
+
+  // Scope stress-test project chips to the active hex's Maharashtra region
+  const regionOpeningProjects = useMemo(() => {
+    if (!stress) return [];
+    const all = stress.available_opening_projects as Array<
+      StressTestResponse['available_opening_projects'][number] & { region_id?: string }
+    >;
+    return all.filter((p) => !p.region_id || p.region_id === hexRegionId);
+  }, [stress, hexRegionId]);
+
   // M20 Waterfall step geometry
   const waterfallSteps = useMemo(() => {
     const wf = dossier?.explainability?.shap_waterfall;
@@ -289,6 +347,8 @@ export function DossierPage({ h3Id }: { h3Id: string | null }) {
   const s = dossier.summary;
   const exp = dossier.explainability;
   const inCmp = compareIds.includes(dossier.h3_id);
+  const maleSd = (s as { stamp_duty_male_pct?: number }).stamp_duty_male_pct ?? activeRegion.stamp_duty.default_male_pct;
+  const femaleSd = Math.max(0, maleSd - activeRegion.stamp_duty.female_rebate_pct);
 
   return (
     <div className="page">
@@ -297,7 +357,7 @@ export function DossierPage({ h3Id }: { h3Id: string | null }) {
         <div className="panel pagehero__card pagehero__card--wide">
           <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
             <span className="eyebrow num">
-              {fmtCorridor(s.corridor)} · {s.market_segment} · {s.h3_id}
+              {activeRegion.short_name} · {fmtCorridor(s.corridor)} · {s.market_segment} · {s.h3_id}
             </span>
             <span className={`tag tag--${s.flood_risk_flag.toLowerCase()} num`}>{s.flood_risk_flag}</span>
           </div>
@@ -333,7 +393,7 @@ export function DossierPage({ h3Id }: { h3Id: string | null }) {
             {waterfallSteps && (
               <div className="waterfall">
                 <div className="wf-row">
-                  <span className="wf-row__label">MMR baseline</span>
+                  <span className="wf-row__label">{activeRegion.short_name} baseline</span>
                   <div className="wf-row__track">
                     <span className="wf-row__mark" style={{ left: `${waterfallSteps.pctPos(waterfallSteps.wf.base_mmr_sqft)}%` }} />
                   </div>
@@ -378,7 +438,7 @@ export function DossierPage({ h3Id }: { h3Id: string | null }) {
             <Split text="32 quarters of ground reality." />
             <p className="lede">Hover or drag across the timeline from 2019Q1 to 2026Q4 to inspect satellite build-out, nightlights and RERA supply.</p>
             <TelemetryChart history={dossier.quarterly_history} />
-            <p className="source">Source: mmr_panel.parquet quarterly time-series for {dossier.h3_id}.</p>
+            <p className="source">Source: maharashtra_panel.parquet quarterly time-series for {dossier.h3_id}.</p>
           </div>
         </div>
       </section>
@@ -386,7 +446,7 @@ export function DossierPage({ h3Id }: { h3Id: string | null }) {
       {/* 3. M22 Per-Project Catalyst Attribution & Delay Stress-Test (Ink) */}
       <section className="solid" data-scene="off">
         <Split text="What if a project slips past 2029?" />
-        <p className="lede">Toggle upcoming 2026–2029 projects below to simulate delayed openings and separate organic build-out from transit lift.</p>
+        <p className="lede">Toggle upcoming 2026–2029 {activeRegion.short_name} projects below to simulate delayed openings and separate organic build-out from transit lift.</p>
 
         {stressErr && (
           <p className="empty">
@@ -426,7 +486,11 @@ export function DossierPage({ h3Id }: { h3Id: string | null }) {
                 <strong className="num">
                   {exp ? fmtPct(exp.catalyst_attribution.physical_only_rerating_3y_pct) : '—'}
                 </strong>
-                <small className="num">If all 7 projects slip past 2029</small>
+                <small className="num">
+                  {regionOpeningProjects.length > 0
+                    ? `If all ${regionOpeningProjects.length} ${activeRegion.short_name} projects slip past 2029`
+                    : 'Organic build-out only'}
+                </small>
               </div>
             </div>
 
@@ -444,7 +508,7 @@ export function DossierPage({ h3Id }: { h3Id: string | null }) {
             </div>
 
             <div className="chips" role="group" aria-label="Delay upcoming projects">
-              {stress.available_opening_projects.map((p) => {
+              {regionOpeningProjects.map((p) => {
                 const isDel = delayed.includes(p.project_id);
                 return (
                   <button
@@ -491,7 +555,9 @@ export function DossierPage({ h3Id }: { h3Id: string | null }) {
       {/* 4. M23 FY 2026-27 Maharashtra Deal, EMI & 3-Year Net IRR Calculator (Paper) */}
       <section className="solid paper" data-scene="off">
         <Split text="Test a real deal in rupees." />
-        <p className="lede">Applies FY 2026–27 outer-MMR statutory closing costs, current floating loan EMI vs. local rent, and 3-year Net IRR across four exit scenarios.</p>
+        <p className="lede">
+          Applies FY 2026–27 Maharashtra statutory closing costs for {activeRegion.display_name}, current floating loan EMI vs. local rent, and 3-year Net IRR across four exit scenarios.
+        </p>
 
         <div className="dealgrid">
           <form className="dealform" onSubmit={(e) => e.preventDefault()}>
@@ -515,10 +581,10 @@ export function DossierPage({ h3Id }: { h3Id: string | null }) {
                 value={dealIn.buyer_type}
                 onChange={(e) => setDealIn((d) => ({ ...d, buyer_type: e.target.value as DealCalcRequest['buyer_type'] }))}
               >
-                <option value="male">Male (7% stamp duty)</option>
-                <option value="female_sole">Female sole (6% stamp duty)</option>
-                <option value="joint_mf">Joint M+F (7% stamp duty)</option>
-                <option value="joint_ff">Joint F+F (6% stamp duty)</option>
+                <option value="male">Male ({maleSd}% stamp duty)</option>
+                <option value="female_sole">Female sole ({femaleSd}% stamp duty)</option>
+                <option value="joint_mf">Joint M+F ({maleSd}% stamp duty)</option>
+                <option value="joint_ff">Joint F+F ({femaleSd}% stamp duty)</option>
               </select>
             </label>
             <label>

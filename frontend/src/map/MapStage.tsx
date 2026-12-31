@@ -15,6 +15,7 @@ import { fetchSpillovers, inr, pct, type Dataset, type Hex } from '../lib/api';
 import { platformApi } from '../lib/platformApi';
 import { isMobile, reducedMotion, setStage, useStage, type Scene, type Stage } from '../lib/motion';
 import { navigate, useMapFocus } from '../lib/router';
+import { useRegionState } from '../lib/regionStore';
 
 maplibregl.setWorkerUrl(workerUrl);
 
@@ -108,6 +109,7 @@ function along(path: [number, number][], t: number): [number, number] {
 }
 
 export default function MapStage({ data }: { data: Dataset }) {
+  const { regionId, activeRegion } = useRegionState();
   const stage = useStage();
   const focus = useMapFocus();
   const host = useRef<HTMLDivElement>(null);
@@ -122,7 +124,7 @@ export default function MapStage({ data }: { data: Dataset }) {
   // Pull real 14-corridor GeoJSON alignments from FastAPI when online
   useEffect(() => {
     if (data.status !== 'live') return;
-    platformApi.infraGeo()
+    platformApi.infraGeo({ region: regionId })
       .then((fc) => {
         const mapped: Project[] = fc.features
           .filter((f) => f.properties.feature_type === 'corridor' && f.geometry.type === 'LineString')
@@ -138,10 +140,10 @@ export default function MapStage({ data }: { data: Dataset }) {
               path: f.geometry.type === 'LineString' ? f.geometry.coordinates : [],
             } as Project;
           });
-        if (mapped.length >= 10) setLiveProjects(mapped);
+        setLiveProjects(mapped);
       })
       .catch(() => undefined);
-  }, [data.status]);
+  }, [data.status, regionId]);
 
   useEffect(() => {
     if (!host.current) return;
@@ -169,16 +171,21 @@ export default function MapStage({ data }: { data: Dataset }) {
     if (!m || stage.scene === 'off') return;
     const cam = CAMERA[stage.scene];
     const mobile = isMobile();
-    const center = focus.focusCenter ?? cam.center;
-    const zoom = (focus.focusZoom ?? cam.zoom) - (mobile ? 0.7 : 0);
-    const target = { center, zoom, pitch: mobile ? Math.min(cam.pitch, 25) : cam.pitch, bearing: cam.bearing };
+    const useMmrPreset = regionId === 'mmr';
+    const regCam = activeRegion.camera;
+    const center = focus.focusCenter ?? (useMmrPreset ? cam.center : regCam.center);
+    const baseZoom = useMmrPreset ? cam.zoom : regCam.zoom;
+    const zoom = (focus.focusZoom ?? baseZoom) - (mobile ? 0.7 : 0);
+    const pitch = useMmrPreset ? cam.pitch : regCam.pitch;
+    const bearing = useMmrPreset ? cam.bearing : regCam.bearing;
+    const target = { center, zoom, pitch: mobile ? Math.min(pitch, 25) : pitch, bearing };
     const w = window.innerWidth;
     const side = stage.scene === 'risk' ? 'right' : stage.scene === 'cta' || stage.scene === 'future' ? null : 'left';
     const padding = { top: 0, bottom: mobile ? window.innerHeight * 0.35 : 0, left: 0, right: 0 };
     if (side && !mobile) padding[side] = w * (stage.scene === 'hero' ? 0.32 : 0.28);
     if (reducedMotion()) m.jumpTo({ ...target, padding });
-    else m.flyTo({ ...target, padding, duration: focus.focusCenter ? 1400 : stage.scene === 'hero' ? 4200 : 2200, curve: 1.3, essential: false });
-  }, [stage.scene, focus.focusCenter, focus.focusZoom]);
+    else m.flyTo({ ...target, padding, duration: focus.focusCenter ? 1400 : stage.scene === 'hero' ? 2400 : 1800, curve: 1.3, essential: false });
+  }, [stage.scene, focus.focusCenter, focus.focusZoom, regionId, activeRegion]);
 
   useEffect(() => {
     setSpill([]);
@@ -214,9 +221,11 @@ export default function MapStage({ data }: { data: Dataset }) {
       if (stage.scene === 'off' || document.hidden) return;
       if (data.hexes.length) reveal.current = still ? 1 : Math.min(1, reveal.current + 0.012);
       const t = still ? 0.5 : Math.max(0, now - start) / 1000;
+      const [waveLng, waveLat] = activeRegion.camera.center;
       const wave = (h: Hex) => {
-        const d = Math.hypot(h.center[0] - 72.975, h.center[1] - 19.2);
-        return Math.min(1, Math.max(0, (reveal.current * 1.5 - d * 2.6) * 2.4));
+        if (reveal.current >= 0.999) return 1;
+        const d = Math.hypot(h.center[0] - waveLng, h.center[1] - waveLat);
+        return Math.min(1, Math.max(0, (reveal.current * 1.5 - d * 1.8) * 2.4));
       };
       const dim = (h: Hex) => {
         if (stage.scene === 'network' && project) return near(h, project) ? 1 : 0.18;
@@ -311,7 +320,7 @@ export default function MapStage({ data }: { data: Dataset }) {
     };
     frame = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(frame);
-  }, [data, stage, spill, focus, liveProjects]);
+  }, [data, stage, spill, focus, liveProjects, regionId, activeRegion]);
 
   return (
     <div

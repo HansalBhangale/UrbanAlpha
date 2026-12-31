@@ -2,7 +2,9 @@ import { AnimatePresence, motion, useScroll, useSpring } from 'motion/react';
 import { useEffect, useState } from 'react';
 import { fmtCorridor, fmtInr, platformApi, type SearchHit } from '../lib/platformApi';
 import { SPRING } from '../lib/motion';
+import { useRegionState } from '../lib/regionStore';
 import { navigate, useCompareIds, useRoute, type PageId } from '../lib/router';
+import { RegionSwitcher } from './RegionSwitcher';
 
 const NAV_PAGES: { page: PageId; path: string; label: string }[] = [
   { page: 'home', path: '/', label: 'Story' },
@@ -16,6 +18,7 @@ const NAV_PAGES: { page: PageId; path: string; label: string }[] = [
 export function Nav() {
   const route = useRoute();
   const compareIds = useCompareIds();
+  const { regionId, activeRegion } = useRegionState();
   const [solid, setSolid] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [q, setQ] = useState('');
@@ -40,7 +43,7 @@ export function Nav() {
     }
     let alive = true;
     const t = window.setTimeout(() => {
-      platformApi.search(q.trim(), 6)
+      platformApi.search(q.trim(), 6, regionId)
         .then((r) => {
           if (!alive) return;
           setHits(r.results);
@@ -53,7 +56,7 @@ export function Nav() {
         });
     }, 150);
     return () => { alive = false; clearTimeout(t); };
-  }, [q]);
+  }, [q, regionId]);
 
   const pickHit = (h: SearchHit) => {
     setQ('');
@@ -83,11 +86,13 @@ export function Nav() {
       </nav>
 
       <div className="nav__tools">
+        <RegionSwitcher compact />
+
         <div className="navsearch" onKeyDown={(e) => e.key === 'Escape' && setSearchOpen(false)}>
           <input
             type="search"
-            placeholder="Search locality…"
-            aria-label="Search locality, corridor or H3 ID"
+            placeholder={`Search ${activeRegion.short_name}…`}
+            aria-label={`Search ${activeRegion.display_name} locality, corridor or H3 ID`}
             value={q}
             onFocus={() => setSearchOpen(true)}
             onBlur={() => window.setTimeout(() => setSearchOpen(false), 180)}

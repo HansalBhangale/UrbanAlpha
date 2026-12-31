@@ -15,15 +15,28 @@ from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from src.api.regions_router import (
+    compute_hex_stamp_duty,
+    create_regions_router,
+    filter_df_by_region,
+    resolve_work_hub,
+)
+
 
 ROOT = Path(__file__).resolve().parents[2]
 LIVE_PATH = ROOT / "artifacts" / "predictions" / "urban_alpha_live_2026q3.parquet"
 ATTN_PATH = ROOT / "artifacts" / "predictions" / "gatv2_attention_2026q3.parquet"
 EXPLAIN_PATH = ROOT / "artifacts" / "predictions" / "urban_alpha_explainability_2026q3.json"
-PANEL_PATH = ROOT / "data" / "processed" / "mmr_panel.parquet"
-HEXES_PATH = ROOT / "data" / "processed" / "mmr_hexes.parquet"
-INFRA_PATH = ROOT / "data" / "processed" / "infra_events.parquet"
+
+_MH_PANEL = ROOT / "data" / "processed" / "maharashtra_panel.parquet"
+_MH_HEXES = ROOT / "data" / "processed" / "maharashtra_hexes.parquet"
+_MH_INFRA = ROOT / "data" / "processed" / "maharashtra_infra_events.parquet"
+
+PANEL_PATH = _MH_PANEL if _MH_PANEL.exists() else (ROOT / "data" / "processed" / "mmr_panel.parquet")
+HEXES_PATH = _MH_HEXES if _MH_HEXES.exists() else (ROOT / "data" / "processed" / "mmr_hexes.parquet")
+INFRA_PATH = _MH_INFRA if _MH_INFRA.exists() else (ROOT / "data" / "processed" / "infra_events.parquet")
 ROAD_PATH = ROOT / "data" / "processed" / "hex_road_commute.parquet"
+
 BENCH_P2_PATH = ROOT / "artifacts" / "benchmarks" / "phase2_avm_tabular.csv"
 BENCH_P4_PATH = ROOT / "artifacts" / "benchmarks" / "phase4_gatv2_comparison.csv"
 CAUSAL_PATH = ROOT / "artifacts" / "benchmarks" / "phase5_causal_uplift.csv"
@@ -63,12 +76,15 @@ class DealCalculatorRequest(BaseModel):
 
 
 class RecommendRequest(BaseModel):
+    region: str | None = Field(
+        None, description="Optional Maharashtra region_id (mmr, pmr, nagpur, nashik, sambhajinagar)"
+    )
     max_budget_lakhs: float = Field(..., ge=15.0, le=2000.0, description="Max budget in ₹ Lakhs")
     include_closing_costs_in_budget: bool = Field(
-        False, description="If true, reserves ~7.5% for stamp duty/registration inside max_budget_lakhs"
+        False, description="If true, reserves regional stamp duty/registration inside max_budget_lakhs"
     )
     min_carpet_sqft: float = Field(650.0, ge=250.0, le=5000.0)
-    work_hub: Literal["any", "bkc", "lower_parel", "thane_wagle", "airoli", "belapur", "nmia"] = "any"
+    work_hub: str = Field("any", description="Region hub ID (e.g., bkc, hinjewadi, mihan_sez) or 'any'")
     max_commute_min: float = Field(55.0, ge=10.0, le=150.0)
     corridors: list[str] | None = Field(None, description="Optional corridor whitelist")
     include_frontier: bool = False
@@ -175,7 +191,7 @@ class ArtifactStore:
             self.explain_bundle = json.loads(EXPLAIN_PATH.read_text(encoding="utf-8"))
         if PANEL_PATH.exists():
             keep_cols = [
-                "h3_id", "quarter", "price_per_sqft", "rent_per_sqft",
+                "h3_id", "region_id", "quarter", "price_per_sqft", "rent_per_sqft",
                 "cum_projects", "active_projects", "extension_rate", "liquidity_risk_score",
                 "infra_operational_score", "infra_pipeline_score", "avg_hub_commute_min",
                 "ndbi_mean", "ndvi_mean", "cnn_pred_delta_ndbi", "viirs_rad_mean",
@@ -197,7 +213,7 @@ class ArtifactStore:
         if self.live_df is None:
             raise HTTPException(
                 status_code=503,
-                detail="Live serving artifact missing. Run `uv run python src/models/export_live_scores.py` first.",
+                detail="Live serving artifact missing. Run `uv run python src/models/train_maharashtra_live.py --promote` first.",
             )
         return self.live_df
 
@@ -217,13 +233,14 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="UrbanAlpha MMR Real Estate Intelligence API",
+    title="UrbanAlpha Maharashtra Real Estate Intelligence API",
     description=(
+        "Multi-region Maharashtra (MMR, PMR, Nagpur, Nashik, Chhatrapati Sambhajinagar) "
         "Zero-price physical Fair-Value AVM (ST-GATv2 + CatBoost + Hex-Grouped CQR), "
         "Mitigated Out-of-Hex Trees 2026-2029 Next-Boom Engine, Grouped TreeSHAP & LOPO Explainability, "
-        "MMR Deal/IRR Calculator, Buyer Matchmaker, and Double Machine Learning Causal Attribution."
+        "Maharashtra Deal/IRR Calculator, Buyer Matchmaker, and Double Machine Learning Causal Attribution."
     ),
-    version="2.2.0",
+    version="2.3.0",
     lifespan=lifespan,
 )
 
@@ -236,11 +253,20 @@ app.add_middleware(
 )
 
 
+def _get_live_df_for_regions() -> pd.DataFrame | None:
+    if store.live_df is None:
+        store.load()
+    return store.live_df
+
+
+app.include_router(create_regions_router(_get_live_df_for_regions))
+
+
 @app.get("/health")
 def health() -> dict:
     return {
         "status": "ok",
-        "version": "2.2.0",
+        "version": app.version,
         "artifacts": {
             "live_e3_and_boom": LIVE_PATH.exists(),
             "gatv2_attention": ATTN_PATH.exists(),
@@ -272,20 +298,26 @@ def get_benchmarks() -> dict:
 
 
 @app.get("/api/v1/infrastructure")
-def get_infrastructure() -> dict:
-    """Return all 61 MMR transit & road mega-project milestones with coordinates and timelines."""
+def get_infrastructure(
+    region: str | None = Query(None, description="Optional Maharashtra region_id filter"),
+) -> dict:
+    """Return Maharashtra transit & road mega-project milestones with coordinates and timelines."""
     if store.infra_df is None:
-        raise HTTPException(status_code=503, detail="infra_events.parquet not loaded.")
+        store.load()
+    if store.infra_df is None:
+        raise HTTPException(status_code=503, detail="Infrastructure milestones not loaded.")
+
+    idf = filter_df_by_region(store.infra_df, region)
     cols = [
         "project_id", "project_name", "mode", "station_order", "station_name",
         "lat", "lon", "h3_id", "announced_q", "construction_start_q",
-        "planned_open_q", "actual_open_q", "hub_time_reduction_pct",
+        "planned_open_q", "actual_open_q", "hub_time_reduction_pct", "region_id",
     ]
-    avail = [c for c in cols if c in store.infra_df.columns]
+    avail = [c for c in cols if c in idf.columns]
     return {
-        "project_count": int(store.infra_df["project_id"].nunique()),
-        "milestone_count": int(len(store.infra_df)),
-        "milestones": _clean_json(store.infra_df[avail].to_dict(orient="records")),
+        "project_count": int(idf["project_id"].nunique()) if len(idf) else 0,
+        "milestone_count": int(len(idf)),
+        "milestones": _clean_json(idf[avail].to_dict(orient="records")),
     }
 
 
@@ -293,19 +325,21 @@ def get_infrastructure() -> dict:
 def get_infrastructure_geojson(
     status: str | None = Query(None, description="OPEN, CATALYST_2026_2029, or PIPELINE_POST_2029"),
     mode: str | None = Query(None, description="metro, expressway, sea_link, airport, etc."),
+    region: str | None = Query(None, description="Optional Maharashtra region_id filter"),
 ) -> dict:
-    """GeoJSON FeatureCollection of MMR project LineStrings + 61 station Points color-ready by status."""
+    """GeoJSON FeatureCollection of Maharashtra project LineStrings + station Points color-ready by status."""
     if store.infra_df is None:
         store.load()
     if store.infra_df is None:
-        raise HTTPException(status_code=503, detail="infra_events.parquet not loaded.")
+        raise HTTPException(status_code=503, detail="Infrastructure milestones not loaded.")
 
+    idf = filter_df_by_region(store.infra_df, region)
     t_now = _q_int("2026Q3")
     t_horizon = _q_int("2029Q4")
     features: list[dict] = []
     matched_projects: set[str] = set()
 
-    for pid, grp in store.infra_df.groupby("project_id"):
+    for pid, grp in idf.groupby("project_id"):
         g = grp.sort_values("station_order") if "station_order" in grp.columns else grp
         first = g.iloc[0]
         act_q = first.get("actual_open_q")
@@ -331,6 +365,7 @@ def get_infrastructure_geojson(
         shared_props = _clean_json({
             "project_id": pid,
             "project_name": first.get("project_name", pid),
+            "region_id": first.get("region_id"),
             "mode": proj_mode,
             "status": proj_status,
             "announced_q": first.get("announced_q"),
@@ -372,25 +407,34 @@ def get_infrastructure_geojson(
 
 
 @app.get("/api/v1/corridors/summary")
-def get_corridors_summary() -> dict:
-    df = store.require_live()
+def get_corridors_summary(
+    region: str | None = Query(None, description="Optional Maharashtra region_id filter"),
+) -> dict:
+    df = filter_df_by_region(store.require_live(), region)
+    if df.empty:
+        return {"corridors": []}
+
+    agg_kwargs: dict[str, Any] = {
+        "n_hexes": ("h3_id", "count"),
+        "n_observed": ("obs_price_sqft", lambda s: int(s.notna().sum())),
+        "median_obs_sqft": ("obs_price_sqft", "median"),
+        "median_fair_sqft": ("fair_q50_sqft", "median"),
+        "median_proj_2029_sqft": ("proj_2029_sqft", "median"),
+        "median_value_gap_pct": ("value_gap_pct", "median"),
+        "median_ooh_rerating_3y_pct": ("ooh_rerating_3y_pct", "median"),
+        "median_boom_score": ("next_boom_v2_score", "median"),
+        "median_yield_pct": ("gross_rental_yield", lambda s: float(s.median() * 100.0)),
+        "avg_road_commute_min": ("road_avg_hub_min", "mean"),
+        "avg_sched_commute_gain_min": ("sched_commute_gain_min", "mean"),
+        "avg_flood_risk": ("flood_risk_index", "mean"),
+        "avg_rera_extension_rate": ("extension_rate", "mean"),
+    }
+    if "region_id" in df.columns:
+        agg_kwargs["region_id"] = ("region_id", "first")
+
     agg = (
         df.groupby("corridor", as_index=False)
-        .agg(
-            n_hexes=("h3_id", "count"),
-            n_observed=("obs_price_sqft", lambda s: int(s.notna().sum())),
-            median_obs_sqft=("obs_price_sqft", "median"),
-            median_fair_sqft=("fair_q50_sqft", "median"),
-            median_proj_2029_sqft=("proj_2029_sqft", "median"),
-            median_value_gap_pct=("value_gap_pct", "median"),
-            median_ooh_rerating_3y_pct=("ooh_rerating_3y_pct", "median"),
-            median_boom_score=("next_boom_v2_score", "median"),
-            median_yield_pct=("gross_rental_yield", lambda s: float(s.median() * 100.0)),
-            avg_road_commute_min=("road_avg_hub_min", "mean"),
-            avg_sched_commute_gain_min=("sched_commute_gain_min", "mean"),
-            avg_flood_risk=("flood_risk_index", "mean"),
-            avg_rera_extension_rate=("extension_rate", "mean"),
-        )
+        .agg(**agg_kwargs)
         .sort_values("median_ooh_rerating_3y_pct", ascending=False)
     )
     if CATE_PATH.exists():
@@ -401,7 +445,8 @@ def get_corridors_summary() -> dict:
 
 @app.get("/api/v1/hexes")
 def list_hexes(
-    corridor: str | None = Query(None, description="Filter by corridor (e.g., thane, navi_mumbai, panvel)"),
+    region: str | None = Query(None, description="Filter by Maharashtra region_id (mmr, pmr, nagpur, nashik, sambhajinagar)"),
+    corridor: str | None = Query(None, description="Filter by corridor (e.g., thane, hinjewadi_wakad, wardha_road_mihan)"),
     segment: str | None = Query(None, description="LIQUID or FRONTIER"),
     tier: str | None = Query(None, description="Filter by investment_tier"),
     exclude_high_flood: bool = Query(False, description="Exclude hexes flagged HIGH_FLOOD (>= 0.50)"),
@@ -410,9 +455,9 @@ def list_hexes(
     max_flood_risk: float | None = Query(None, ge=0.0, le=1.0),
     sort_by: str = Query("next_boom_v2_score", description="Sort column"),
     descending: bool = Query(True),
-    limit: int = Query(50, ge=1, le=250),
+    limit: int = Query(50, ge=1, le=600),
 ) -> dict:
-    df = store.require_live().copy()
+    df = filter_df_by_region(store.require_live(), region).copy()
     if corridor:
         df = df[df["corridor"].str.lower() == corridor.lower()]
     if segment:
@@ -438,6 +483,7 @@ def list_hexes(
 
 @app.get("/api/v1/screener/boom")
 def boom_screener(
+    region: str | None = Query(None, description="Optional Maharashtra region_id filter"),
     segment: str = Query("LIQUID", description="LIQUID, FRONTIER, or ALL"),
     corridor: str | None = Query(None),
     rank_by: str = Query(
@@ -452,7 +498,7 @@ def boom_screener(
     limit: int = Query(15, ge=1, le=50),
 ) -> dict:
     """Ranked 2026Q3 -> 2029Q3 Next-Boom micro-markets powered by mitigated Out-of-Hex Trees + E3 Fair Value."""
-    df = store.require_live().copy()
+    df = filter_df_by_region(store.require_live(), region).copy()
     if segment.upper() in ("LIQUID", "FRONTIER"):
         df = df[df["market_segment"] == segment.upper()]
     if corridor:
@@ -474,7 +520,7 @@ def boom_screener(
 
     top = df.sort_values(sort_col, ascending=False).head(limit)
     cols = [
-        "h3_id", "corridor", "locality_label", "market_segment", "lat", "lon",
+        "h3_id", "region_id", "corridor", "locality_label", "market_segment", "lat", "lon",
         "obs_price_sqft", "fair_q10_sqft", "fair_q50_sqft", "fair_q90_sqft",
         "proj_2029_sqft", "value_gap_pct", "ooh_rerating_3y_pct", "total_implied_upside_3y_pct",
         "sched_commute_gain_min", "pred_phys_boom_pctile", "pred_new_rera_3y",
@@ -498,13 +544,14 @@ def boom_screener(
 
 @app.get("/api/v1/screener/top")
 def top_value_opportunities(
+    region: str | None = Query(None, description="Optional Maharashtra region_id filter"),
     limit: int = Query(15, ge=1, le=50),
     corridor: str | None = Query(None),
     exclude_high_flood: bool = Query(True),
     include_frontier: bool = Query(False),
 ) -> dict:
     """Ranked current Value-Gap opportunities powered by E3 (ST-GATv2 + CatBoost + CQR)."""
-    df = store.require_live().copy()
+    df = filter_df_by_region(store.require_live(), region).copy()
     if corridor:
         df = df[df["corridor"].str.lower() == corridor.lower()]
     if not include_frontier:
@@ -514,7 +561,7 @@ def top_value_opportunities(
 
     top = df.sort_values("screening_score", ascending=False).head(limit)
     cols = [
-        "h3_id", "corridor", "locality_label", "lat", "lon",
+        "h3_id", "region_id", "corridor", "locality_label", "lat", "lon",
         "obs_price_sqft", "fair_q10_sqft", "fair_q50_sqft", "fair_q90_sqft",
         "proj_2029_sqft", "value_gap_pct", "ooh_rerating_3y_pct", "uncertainty_width_pct",
         "causal_commute_uplift_pct", "flood_risk_index", "flood_risk_flag",
@@ -529,11 +576,14 @@ def top_value_opportunities(
 
 
 @app.get("/api/v1/hexes/geojson")
-def get_hexes_geojson(corridor: str | None = Query(None)) -> dict:
-    """Return GeoJSON FeatureCollection of all 209 MMR H3 hexes for deck.gl / MapLibre."""
-    live = store.require_live()
+def get_hexes_geojson(
+    corridor: str | None = Query(None),
+    region: str | None = Query(None, description="Optional Maharashtra region_id filter"),
+) -> dict:
+    """Return GeoJSON FeatureCollection of Maharashtra H3 hexes for deck.gl / MapLibre."""
+    live = filter_df_by_region(store.require_live(), region)
     if store.hex_gdf is None:
-        raise HTTPException(status_code=503, detail="Hex geometry file mmr_hexes.parquet not loaded.")
+        raise HTTPException(status_code=503, detail="Hex geometry file not loaded.")
 
     merged = store.hex_gdf[["h3_id", "geometry"]].merge(live, on="h3_id", how="inner")
     if corridor:
@@ -556,7 +606,7 @@ def get_hex_detail(h3_id: str) -> dict:
     live = store.require_live()
     row_df = live[live["h3_id"] == h3_id]
     if row_df.empty:
-        raise HTTPException(status_code=404, detail=f"H3 hex '{h3_id}' not found in MMR grid.")
+        raise HTTPException(status_code=404, detail=f"H3 hex '{h3_id}' not found in Maharashtra grid.")
 
     summary = _clean_json(row_df.iloc[0].to_dict())
 
@@ -584,14 +634,14 @@ def stress_test_hex_delays(
     h3_id: str,
     delay_projects: str | None = Query(
         None,
-        description="Comma-separated project_ids to delay past 2029 (e.g., METRO_L5_P1,THANE_BORIVALI_TUNNEL)",
+        description="Comma-separated project_ids to delay past 2029 (e.g., METRO_L5_P1,PMR_RING_ROAD_WEST)",
     ),
 ) -> dict:
     """Instant 'What if Project X is delayed past 2029?' counterfactual stress-test for a single hex."""
     live = store.require_live()
     row_df = live[live["h3_id"] == h3_id]
     if row_df.empty:
-        raise HTTPException(status_code=404, detail=f"H3 hex '{h3_id}' not found in MMR grid.")
+        raise HTTPException(status_code=404, detail=f"H3 hex '{h3_id}' not found in Maharashtra grid.")
 
     if store.explain_bundle is None:
         raise HTTPException(
@@ -645,6 +695,7 @@ def stress_test_hex_delays(
 
     return _clean_json({
         "h3_id": h3_id,
+        "region_id": row.get("region_id"),
         "locality_label": row["locality_label"],
         "corridor": row["corridor"],
         "delayed_projects": delayed,
@@ -673,15 +724,11 @@ def stress_test_hex_delays(
 
 @app.post("/api/v1/hex/{h3_id}/deal-calculator")
 def deal_calculator(h3_id: str, req: DealCalculatorRequest) -> dict:
-    """Compute FY 2026-27 Maharashtra statutory closing costs, EMI vs rent, fair-value verdict, and 3Y IRR.
-
-    Statutory rates are hardcoded FY 2026-27 outer-MMR implementation assumptions; they are not
-    legally verified against a gazette notification and should be confirmed with current IGR rules.
-    """
+    """Compute FY 2026-27 Maharashtra statutory closing costs, EMI vs rent, fair-value verdict, and 3Y IRR."""
     live = store.require_live()
     row_df = live[live["h3_id"] == h3_id]
     if row_df.empty:
-        raise HTTPException(status_code=404, detail=f"H3 hex '{h3_id}' not found in MMR grid.")
+        raise HTTPException(status_code=404, detail=f"H3 hex '{h3_id}' not found in Maharashtra grid.")
 
     row = row_df.iloc[0]
     fair_q10 = float(row["fair_q10_sqft"])
@@ -692,12 +739,13 @@ def deal_calculator(h3_id: str, req: DealCalculatorRequest) -> dict:
 
     agreement_val = quoted_sqft * req.carpet_area_sqft
 
-    # FY 2026-27 outer-MMR Municipal Corporations: 7% Male/Joint(M+F), 6% Female Sole/Two Women
-    # Handcoded implementation assumptions (provenance note in README §7); verify before production use.
-    is_female_concession = req.buyer_type in ("female_sole", "joint_ff")
-    stamp_duty_pct = 6.0 if is_female_concession else 7.0
+    # Dynamic FY 2026-27 Maharashtra jurisdiction stamp duty (MMR / PMR / Nagpur / Nashik / Sambhajinagar)
+    sd = compute_hex_stamp_duty(row, req.buyer_type)
+    stamp_duty_pct = float(sd.stamp_duty_pct)
     stamp_duty_inr = agreement_val * (stamp_duty_pct / 100.0)
-    registration_inr = min(agreement_val * 0.01, 30_000.0)
+    reg_pct = float(getattr(sd, "registration_pct", 1.0))
+    reg_cap = float(getattr(sd, "registration_cap_inr", 30_000.0))
+    registration_inr = min(agreement_val * (reg_pct / 100.0), reg_cap)
 
     if req.property_status == "ready":
         gst_pct = 0.0
@@ -786,8 +834,17 @@ def deal_calculator(h3_id: str, req: DealCalculatorRequest) -> dict:
         eval_scenario("upside_cqr90", fair_q90 * (1.0 + max(rerate_base, 0.0) / 100.0), "CQR 90th-percentile upside band"),
     ]
 
+    rule_label = str(
+        getattr(
+            sd,
+            "rule_label",
+            f"FY 2026-27 Maharashtra ({stamp_duty_pct:.1f}% stamp duty; Reg {reg_pct:.0f}% capped at ₹{int(reg_cap):,})",
+        )
+    )
+
     return _clean_json({
         "h3_id": h3_id,
+        "region_id": row.get("region_id"),
         "locality_label": row["locality_label"],
         "corridor": row["corridor"],
         "inputs": req.model_dump(),
@@ -825,7 +882,7 @@ def deal_calculator(h3_id: str, req: DealCalculatorRequest) -> dict:
         },
         "scenarios_3y": scenarios,
         "assumptions": {
-            "jurisdiction_tax_rule": "FY 2026-27 Maharashtra outer-MMR Municipal Corp (7% Male/Joint, 6% Female Sole; Reg 1% capped at ₹30k)",
+            "jurisdiction_tax_rule": rule_label,
             "net_rent_haircut_pct": 15.0,
             "exit_brokerage_pct": 0.0,
         },
@@ -834,20 +891,32 @@ def deal_calculator(h3_id: str, req: DealCalculatorRequest) -> dict:
 
 @app.post("/api/v1/recommend")
 def recommend_micro_markets(req: RecommendRequest) -> dict:
-    """Rank top matching MMR micro-markets against budget, hub commute, flood, and RERA constraints."""
-    df = store.require_live().copy()
+    """Rank top matching Maharashtra micro-markets against budget, hub commute, flood, and RERA constraints."""
+    df = filter_df_by_region(store.require_live(), req.region).copy()
     if store.road_df is not None:
         hub_cols = [c for c in HUB_ROAD_COL.values() if c in store.road_df.columns and c not in df.columns]
         if hub_cols:
             df = df.merge(store.road_df[["h3_id"] + hub_cols], on="h3_id", how="left")
 
     budget_inr = req.max_budget_lakhs * 100_000.0
-    eff_agreement_budget = budget_inr / 1.075 if req.include_closing_costs_in_budget else budget_inr
+    closing_mult = 1.075
+    if not df.empty:
+        sample_sd = compute_hex_stamp_duty(df.iloc[0], "male")
+        closing_mult = 1.0 + (float(sample_sd.stamp_duty_pct) + 0.5) / 100.0
+    eff_agreement_budget = budget_inr / closing_mult if req.include_closing_costs_in_budget else budget_inr
     max_afford_sqft = eff_agreement_budget / req.min_carpet_sqft
 
-    if req.work_hub != "any" and HUB_ROAD_COL[req.work_hub] in df.columns:
-        commute_col = HUB_ROAD_COL[req.work_hub]
+    work_hub_clean = (req.work_hub or "any").strip().lower()
+    if work_hub_clean != "any":
+        hub_cfg = resolve_work_hub(req.region, work_hub_clean)
+        hub_label = hub_cfg.name
+        commute_col = (
+            hub_cfg.commute_col
+            if hub_cfg.commute_col in df.columns
+            else ("road_min_job_hub_min" if "road_min_job_hub_min" in df.columns else "road_avg_hub_min")
+        )
     else:
+        hub_label = "nearest job hub"
         commute_col = "road_min_job_hub_min" if "road_min_job_hub_min" in df.columns else "road_avg_hub_min"
 
     df["calc_ref_sqft"] = df["obs_price_sqft"].fillna(df["fair_q50_sqft"])
@@ -923,11 +992,12 @@ def recommend_micro_markets(req: RecommendRequest) -> dict:
         est_ticket_lakhs = round((float(r.calc_ref_sqft) * req.min_carpet_sqft) / 100_000.0, 2)
         reasons = [
             f"Est. ₹{est_ticket_lakhs:.1f}L for {int(req.min_carpet_sqft)} sq.ft. (₹{int(round(r.calc_ref_sqft)):,}/sqft)",
-            f"{float(r.calc_hub_commute_min):.1f} min drive to {req.work_hub.upper() if req.work_hub != 'any' else 'nearest job hub'}",
+            f"{float(r.calc_hub_commute_min):.1f} min drive to {hub_label}",
             f"{float(r.ooh_rerating_3y_pct):+.1f}% 3Y re-rating | {r.flood_risk_flag} flood | {float(r.calc_rera_delay_pct):.0f}% RERA delay",
         ]
         recs.append({
             "h3_id": r.h3_id,
+            "region_id": getattr(r, "region_id", None),
             "locality_label": r.locality_label,
             "corridor": r.corridor,
             "market_segment": r.market_segment,
@@ -964,10 +1034,11 @@ def recommend_micro_markets(req: RecommendRequest) -> dict:
 @app.get("/api/v1/search")
 def search_hexes(
     q: str = Query(..., min_length=2, description="Search by locality name, corridor, or H3 hex ID"),
+    region: str | None = Query(None, description="Optional Maharashtra region_id filter"),
     limit: int = Query(10, ge=1, le=25),
 ) -> dict:
     """Instant locality, corridor, and H3 ID search for map fly-to and autocomplete."""
-    df = store.require_live().copy()
+    df = filter_df_by_region(store.require_live(), region).copy()
     term = q.strip().lower()
     term_space = term.replace("_", " ")
 
@@ -992,7 +1063,7 @@ def search_hexes(
     )
 
     cols = [
-        "h3_id", "locality_label", "corridor", "market_segment", "lat", "lon",
+        "h3_id", "region_id", "locality_label", "corridor", "market_segment", "lat", "lon",
         "obs_price_sqft", "fair_q50_sqft", "proj_2029_sqft",
         "value_gap_pct", "ooh_rerating_3y_pct", "flood_risk_flag", "investment_tier",
     ]

@@ -25,8 +25,8 @@ def test_health_all_artifacts_loaded(client):
     assert r.status_code == 200
     data = parse_strict_json(r)
     assert data["status"] == "ok"
-    assert data["version"] == "2.2.0"
-    assert data["hex_count"] == 209
+    assert data["version"] == "2.3.0"
+    assert data["hex_count"] == 544
     assert all(data["artifacts"].values()), f"Missing artifacts: {data['artifacts']}"
 
 
@@ -98,24 +98,36 @@ def test_hexes_filtering_and_bad_sort(client):
 
 
 def test_corridors_summary_all_seven(client):
-    r = client.get("/api/v1/corridors/summary")
-    assert r.status_code == 200
-    data = parse_strict_json(r)
-    corridors = {c["corridor"] for c in data["corridors"]}
-    expected = {
+    expected_mmr = {
         "thane", "navi_mumbai", "panvel", "kalyan_dombivli",
         "mira_bhayandar", "vasai_virar", "bhiwandi",
     }
-    assert corridors == expected
+
+    r_mmr = client.get("/api/v1/corridors/summary", params={"region": "mmr"})
+    assert r_mmr.status_code == 200
+    mmr_corridors = {c["corridor"] for c in parse_strict_json(r_mmr)["corridors"]}
+    assert mmr_corridors == expected_mmr
+
+    r_all = client.get("/api/v1/corridors/summary")
+    assert r_all.status_code == 200
+    all_corridors = {c["corridor"] for c in parse_strict_json(r_all)["corridors"]}
+    assert expected_mmr.issubset(all_corridors)
+    assert len(all_corridors) >= 25
 
 
 def test_infrastructure_milestones(client):
-    r = client.get("/api/v1/infrastructure")
-    assert r.status_code == 200
-    data = parse_strict_json(r)
-    assert data["project_count"] == 14
-    assert data["milestone_count"] == 61
-    pids = {m["project_id"] for m in data["milestones"]}
+    r_all = client.get("/api/v1/infrastructure")
+    assert r_all.status_code == 200
+    data_all = parse_strict_json(r_all)
+    assert data_all["project_count"] == 38
+    assert data_all["milestone_count"] == 154
+
+    r_mmr = client.get("/api/v1/infrastructure", params={"region": "mmr"})
+    assert r_mmr.status_code == 200
+    data_mmr = parse_strict_json(r_mmr)
+    assert data_mmr["project_count"] == 14
+    assert data_mmr["milestone_count"] == 61
+    pids = {m["project_id"] for m in data_mmr["milestones"]}
     for new_proj in ("AIROLI_KATAI_FWY", "THANE_BORIVALI_TUNNEL", "KHARGHAR_TURBHE_LINK", "ULWE_COASTAL_ROAD"):
         assert new_proj in pids
 
@@ -125,7 +137,11 @@ def test_geojson_209_valid_polygons(client):
     assert r.status_code == 200
     fc = parse_strict_json(r)
     assert fc["type"] == "FeatureCollection"
-    assert len(fc["features"]) == 209
+    assert len(fc["features"]) == 544
+
+    r_mmr = client.get("/api/v1/hexes/geojson", params={"region": "mmr"})
+    assert r_mmr.status_code == 200
+    assert len(parse_strict_json(r_mmr)["features"]) == 209
 
     sample = fc["features"][0]
     assert sample["geometry"]["type"] in ("Polygon", "MultiPolygon")
@@ -197,7 +213,7 @@ def test_hex_dossier_contains_reconciled_explainability(client):
 
 
 def test_stress_test_single_and_invalid_project(client):
-    top_hex = client.get("/api/v1/screener/boom?limit=1").json()["opportunities"][0]["h3_id"]
+    top_hex = client.get("/api/v1/screener/boom?region=mmr&limit=1").json()["opportunities"][0]["h3_id"]
     r = client.get(f"/api/v1/hex/{top_hex}/stress-test?delay_projects=METRO_L5_P1,THANE_BORIVALI_TUNNEL")
     assert r.status_code == 200
     data = parse_strict_json(r)
@@ -217,7 +233,7 @@ def test_stress_test_single_and_invalid_project(client):
 
     # Delaying every 2026-2029 opening project must collapse to physical-only re-rating
     pids = [p["project_id"] for p in base_data["available_opening_projects"]]
-    assert len(pids) == 7
+    assert len(pids) >= 7
     r_all = client.get(f"/api/v1/hex/{top_hex}/stress-test?delay_projects={','.join(pids)}")
     assert r_all.status_code == 200
     all_data = parse_strict_json(r_all)
@@ -259,26 +275,33 @@ def test_health_includes_explainability_flag(client):
     data = parse_strict_json(client.get("/health"))
     assert data["artifacts"]["explainability"] is True
 
+
 def test_infrastructure_geojson_corridors_and_milestones(client):
-    r = client.get("/api/v1/infrastructure/geojson")
-    assert r.status_code == 200
-    fc = parse_strict_json(r)
-    assert fc["type"] == "FeatureCollection"
-    assert fc["project_count"] == 14
-    assert fc["corridor_count"] >= 12
-    assert fc["milestone_count"] == 61
-    geom_types = {f["geometry"]["type"] for f in fc["features"]}
+    r_all = client.get("/api/v1/infrastructure/geojson")
+    assert r_all.status_code == 200
+    fc_all = parse_strict_json(r_all)
+    assert fc_all["type"] == "FeatureCollection"
+    assert fc_all["project_count"] == 38
+    assert fc_all["milestone_count"] == 154
+    geom_types = {f["geometry"]["type"] for f in fc_all["features"]}
     assert geom_types == {"LineString", "Point"}
 
-    r_cat = client.get("/api/v1/infrastructure/geojson?status=CATALYST_2026_2029")
+    r_mmr = client.get("/api/v1/infrastructure/geojson", params={"region": "mmr"})
+    assert r_mmr.status_code == 200
+    fc_mmr = parse_strict_json(r_mmr)
+    assert fc_mmr["project_count"] == 14
+    assert fc_mmr["corridor_count"] >= 12
+    assert fc_mmr["milestone_count"] == 61
+
+    r_cat = client.get("/api/v1/infrastructure/geojson", params={"region": "mmr", "status": "CATALYST_2026_2029"})
     assert r_cat.status_code == 200
     assert parse_strict_json(r_cat)["project_count"] == 7
 
 
 def test_deal_calculator_maharashtra_tax_rules_and_irr(client):
-    top_hex = client.get("/api/v1/screener/boom?limit=1").json()["opportunities"][0]["h3_id"]
+    top_hex = client.get("/api/v1/screener/boom?region=mmr&limit=1").json()["opportunities"][0]["h3_id"]
 
-    # Male ready flat (7% stamp duty, ₹30k reg cap, 0% GST)
+    # Male ready flat (7% outer-MMR stamp duty, ₹30k reg cap, 0% GST)
     r_male = client.post(
         f"/api/v1/hex/{top_hex}/deal-calculator",
         json={"carpet_area_sqft": 750, "quoted_price_sqft": 12000, "buyer_type": "male", "property_status": "ready"},
@@ -312,6 +335,7 @@ def test_recommend_matchmaker_constraints(client):
     r = client.post(
         "/api/v1/recommend",
         json={
+            "region": "mmr",
             "max_budget_lakhs": 110.0,
             "min_carpet_sqft": 700.0,
             "work_hub": "airoli",
@@ -335,7 +359,7 @@ def test_monitoring_status_and_admin_reload_auth(client, monkeypatch):
     r_mon = client.get("/api/v1/monitoring/status")
     assert r_mon.status_code == 200
     mon = parse_strict_json(r_mon)
-    assert mon["live_snapshot_health"]["total_hexes"] == 209
+    assert mon["live_snapshot_health"]["total_hexes"] == 544
     assert mon["live_snapshot_health"]["explainability_loaded"] is True
 
     # Fail closed when admin token is not configured

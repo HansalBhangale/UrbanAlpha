@@ -4,15 +4,15 @@
 
 **An independent property-pricing, explainable 3-year growth tracker, and deal analyzer for the Mumbai Metropolitan Region (MMR).**
 
-[![Version](https://img.shields.io/badge/version-2.2.0-0f766e?style=flat-square)](#api-reference-v220)
+[![Version](https://img.shields.io/badge/version-2.2.0-0f766e?style=flat-square)](#api-v230-multi-region-endpoints)
 [![Python](https://img.shields.io/badge/python-3.13%2B-3776ab?style=flat-square&logo=python&logoColor=white)](#quickstart-windows--powershell--uv)
-[![FastAPI](https://img.shields.io/badge/FastAPI-17%20Endpoints%20%2B%20GeoJSON-009688?style=flat-square&logo=fastapi&logoColor=white)](#api-reference-v220)
+[![FastAPI](https://img.shields.io/badge/FastAPI-17%20Endpoints%20%2B%20GeoJSON-009688?style=flat-square&logo=fastapi&logoColor=white)](#api-v230-multi-region-endpoints)
 [![PyTorch](https://img.shields.io/badge/PyTorch-ST--GATv2-ee4c2c?style=flat-square&logo=pytorch&logoColor=white)](#3-current-fair-value-engine-e3--hex-grouped-cqr)
 [![CatBoost](https://img.shields.io/badge/CatBoost%20%2B%20LightGBM-OOH%20Trees%20%2B%20SHAP-ffcc00?style=flat-square)](#4-boom-engine-v22-causal-replay--ooh-trees-counterfactual)
 [![H3 Grid](https://img.shields.io/badge/H3%20Grid-209%20hexes%20%C3%97%2032Q-1e293b?style=flat-square)](#2-data-ingestion--spatial-panel-assembly)
 [![Tests](https://img.shields.io/badge/pytest-19%2F19%20passing-16a34a?style=flat-square&logo=pytest&logoColor=white)](#verification-checklist)
 
-[What It Is](#what-is-urbanalpha) • [Plain-English Accuracy](#how-well-does-it-work-in-plain-english) • [Architecture Diagrams](#system-architecture) • [Explainability & Deal Tools](#7-explainability-delay-stress-testing--decision-tools) • [Gated Retraining](#9-gated-continuous-retraining--zero-downtime-hot-reload) • [Benchmarks](#audited-benchmarks) • [Quickstart](#quickstart-windows--powershell--uv) • [API Reference](#api-reference-v220)
+[Geographic Coverage](#geographic-coverage-maharashtra--5-active-regions) • [Plain-English Accuracy](#how-well-does-it-work-in-plain-english) • [Architecture Diagrams](#system-architecture) • [Explainability & Deal Tools](#7-explainability-delay-stress-testing--decision-tools) • [Gated Retraining](#9-gated-continuous-retraining--zero-downtime-hot-reload) • [Benchmarks](#audited-benchmarks) • [Quickstart](#quickstart-windows--powershell--uv) • [API v2.3.0](#api-v230-multi-region-endpoints)
 
 </div>
 
@@ -22,23 +22,24 @@
 
 | Track | Start Here |
 | :--- | :--- |
-| **New reader / Buyer / Investor** | [What Is UrbanAlpha?](#what-is-urbanalpha) → [The Problem](#the-problem-we-are-trying-to-solve) → [How Well Does It Work?](#how-well-does-it-work-in-plain-english) |
+| **New reader / Buyer / Investor** | [Geographic Coverage](#geographic-coverage-maharashtra--5-active-regions) → [The Problem](#the-problem-we-are-trying-to-solve) → [How Well Does It Work?](#how-well-does-it-work-in-plain-english) |
 | **ML & Data-Science Reviewer** | [End-to-End Architecture](#1-end-to-end-system-architecture) → [E3 Fair-Value AVM](#3-current-fair-value-engine-e3--hex-grouped-cqr) → [Boom Engine v2.2](#4-boom-engine-v22-causal-replay--ooh-trees-counterfactual) → [Leakage Kill-Test](#6-the-leakage-kill-test-audit) → [Explainability](#7-explainability-delay-stress-testing--decision-tools) |
-| **Backend / Frontend / MLOps Engineer** | [Gated Continuous Retraining](#9-gated-continuous-retraining--zero-downtime-hot-reload) → [Request Lifecycle](#10-fastapi-serving-layer--request-lifecycle) → [Repository Structure](#repository-structure) → [API Reference](#api-reference-v220) |
+| **Backend / Frontend / MLOps Engineer** | [Gated Continuous Retraining](#9-gated-continuous-retraining--zero-downtime-hot-reload) → [Request Lifecycle](#10-fastapi-serving-layer--request-lifecycle) → [Repository Structure](#repository-structure) → [API v2.3.0](#api-v230-multi-region-endpoints) |
 
 ---
 
-## What Is UrbanAlpha?
+## Geographic Coverage (Maharashtra — 5 Active Regions)
 
-UrbanAlpha helps people make smarter real estate decisions across Mumbai's fast-growing suburbs—**Thane, Navi Mumbai, Panvel, Kalyan–Dombivli, Mira–Bhayandar, Vasai–Virar, and Bhiwandi**.
+UrbanAlpha v2.3.0 scores **544 H3 Resolution-7 hexagons** across **25 corridors**, **38 major infrastructure projects** (154 station/interchange milestones), and **32 quarterly timesteps** (`2019Q1–2026Q4`, 17,408 panel rows) using a single pooled multi-region E3 ensemble (**CatBoost + Dynamic ST-GATv2 + Conformalized Quantile Regression**) with zero listing prices as model inputs.
 
-Instead of relying on broker opinions or inflated listing prices on property portals, UrbanAlpha looks at what is physically happening on the ground: **satellite images of new construction, real driving times to major job hubs, nearby schools/hospitals/malls, suburban rail and upcoming metro or tunnel links, monsoon flood exposure, and RERA builder-delay records**.
-
-From that real-world picture, it answers four practical questions for **209 neighborhoods across MMR**:
-1. **What is this neighborhood genuinely worth today**—and *why* (broken down to the rupee across road access, transit, amenities, build-out, and flood risk)?
-2. **Which neighborhoods are most likely to grow and appreciate over the next 3 to 4 years (`2026–2029`)**—and what happens to that forecast if a major Metro or tunnel slips past 2029?
-3. **Does a specific flat actually make financial sense?** Plug in carpet area, seller quote, and loan terms to see Maharashtra stamp duty, registration, GST, EMI vs. local rent, and 3-year Net IRR.
-4. **Which suburbs fit my exact budget and office commute** without landing in a flood zone or a chronically delayed RERA pocket?
+| Region | Code | Hexes | Corridors | Key Job Hubs | Stamp Duty (FY 26–27 Male / Female) |
+| :--- | :---: | :---: | :---: | :--- | :---: |
+| **Mumbai Metropolitan Region** | `mmr` | 209 | 7 | BKC, Lower Parel, Thane Wagle, Airoli IT, CBD Belapur, NMIA | 7% / 6% *(BMC: 6% / 5%)* |
+| **Pune Metropolitan Region** | `pmr` | 188 | 7 | Hinjewadi, Kharadi EON, Magarpatta, Baner, Chakan MIDC | 7% / 6% *(Chakan 5%, Purandar 4%)* |
+| **Nagpur** | `nagpur` | 54 | 5 | MIHAN SEZ, Sitabuldi CBD, Hingna MIDC, Butibori | 7% / 6% |
+| **Nashik** | `nashik` | 46 | 5 | Satpur MIDC, Ambad MIDC, Gangapur Rd, Sinnar SEZ | 5% / 4% |
+| **Chhatrapati Sambhajinagar** | `sambhajinagar` | 47 | 4 | Shendra AURIC DMIC, Waluj MIDC, CIDCO Jalna Rd | 5% / 4% |
+| **Total (Maharashtra)** | **5 active** | **544** | **25** | **Region-aware OSRM drive times + universal hub roles** | **Dynamic per hex/jurisdiction** |
 
 ---
 
@@ -514,17 +515,38 @@ sequenceDiagram
 # Audited Benchmarks
 
 > [!IMPORTANT]
-> **Keep validation regimes separate:** Spatial Out-of-Hex CV (`10.42%` MdAPE, cross-conformal OOS coverage `81.25%`) measures pricing an unseen hex *today* given current market conditions. Strict Temporal OOS (`10.56%` MdAPE) measures generalizing *forward in time* across an unseen property portal.
+> **Keep validation regimes separate:** Multi-region Spatial Out-of-Hex CV (`10.10%` global MdAPE, cross-conformal OOS coverage `81.64%`) measures pricing an unseen hex *today* given current market conditions. Strict Temporal OOS (`10.56%` MdAPE) measures generalizing *forward in time* across an unseen property portal.
 
-### Headline Scorecard
+## Multi-Region Out-of-Hex Validation (`2026Q3`, Zero Hex Leakage)
+
+Evaluated via **5-fold `StratifiedGroupKFold`** (stratified by `region_id`, grouped by `h3_id` with nested cross-conformal CQR and isolated per-region graph components). Expansion regions train strictly on observed `2026Q3` snapshots to avoid backcast leakage.
+
+| Slice | OOS Hexes (`n`) | MdAPE | Log $R^2$ | Spearman $\rho$ | Within-Corr $\rho$ | Hit@15% | OOS Cov@80% |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Global Pooled (5 Regions)** | **403** | **10.10%** | **0.9011** | **0.9494** | **0.3180** | **67.7%** | **81.64%** |
+| MMR *(pooled slice)* | 128 | 9.64% | 0.8073 | 0.8919 | 0.3550 | 68.8% | 80.47% |
+| PMR (Pune) | 151 | 11.23% | 0.7161 | 0.8316 | 0.4482 | 64.9% | 82.12% |
+| Nagpur | 38 | 10.84% | 0.4557 | 0.6533 | 0.4925 | 65.8% | 71.05% |
+| Nashik | 39 | 12.04% | 0.1764 | 0.4901 | 0.0179 | 66.7% | 84.62% |
+| Chhatrapati Sambhajinagar | 47 | 7.01% | 0.7688 | 0.8107 | 0.1602 | 76.6% | 89.36% |
+| *Prior MMR-Only Baseline (`v2.2.0`)* | *128* | *10.42%* | *0.8335* | *0.9042* | *0.4736* | *71.9%* | *81.25%* |
+
+> **Known Limitations & Scaling Notes:**
+> - **Within-corridor trade-off on MMR:** Pooling across 5 regions using universal hub features (`road_tt_primary_cbd_min`, `road_tt_nearest_it_hub_min`, `road_tt_airport_min`) improved MMR median error (`10.42% -> 9.64%`) while reducing MMR within-corridor rank correlation (`0.4736 -> 0.3550`). Future scaling should retain a global base model and add threshold-gated local residual adapters for deep metros (`n_obs >= 150`).
+> - **Tier-2 sample depth:** Nashik (`n=39`) sits in a tight ₹4,050–₹5,950/sqft band, yielding usable ballpark estimates (`66.7%` within ±15%) but weak intra-corridor ranking.
+> - **Historical backtest scope:** Multi-year snapshots (2021–2026) and the 4-year blind zero-bounce backtest are MMR-only; PMR, Nagpur, Nashik, and Sambhajinagar currently train cross-sectionally on `2026Q3`.
+
+<details>
+<summary><b>Expand Historical MMR-Only Fair-Value, Boom & Causal Scorecards</b></summary>
 
 | Module & Validation Regime | Winning Model | Key Verified Metrics |
 | :--- | :--- | :--- |
-| **Current Fair Value — Live Spatial OOH (`2026Q3`, `n=128`)** | **`E3` + CQR** (`q_hat=+0.0385`) | **R² `0.8335`** \| **MdAPE `10.42%`** \| **Hit@±15% `71.9%`** \| **Spearman `0.9042`** \| **OOS Cov@80% `81.25%`** |
 | **Current Fair Value — Strict Temporal OOS (`<=2024Q2 → 2026Q3`)** | **`E3` + CQR** | **R² `0.7407`** \| **MdAPE `10.56%`** \| **Hit@±15% `66.4%`** \| **Spearman `0.9052`** \| **Within `0.5146`** \| **Cov@80% `85.16%`** |
 | **Physical Boom Forecast — Stage 1 OOS (`8Q` & `12Q`)** | Stage 1 `CatBoost` (`B4`) | **8Q (`n=1,672`):** Spearman `+0.4998` \| AUC `0.7412` \| Top-20 Precision `56.2%` (2.25× lift) · **12Q (`n=836`):** Spearman `+0.3952` \| AUC `0.7039` \| Top-20 Precision `61.3%` (2.45× lift) |
 | **Price Re-Rating — Blind 4Y (`STRICT`, `exact_both`, `n=59`)** | **OOH Trees v2.2** | **All `+0.3317`** \| **Partial(`\|logP22`) `+0.3645`** \| **Bounce `-0.0099`** \| **Spread `+23.6pp`** \| **BeatMed `79%`** |
 | **Causal Uplift & Risk — Phase 5 DML** | Orthogonal DML | **`-10 min` commute `+6.63%`** ($p < 0.0001$) \| **Open ≤3 km `+12.26%`** ($p=0.021$) vs **UC ≤4 km `+4.30%`** ($p=0.380$) \| **Flood $p=0.98$ / Delay $p=0.91$** |
+
+</details>
 
 <details>
 <summary><b>Expand Full Phase 2 & Phase 4 AVM Tables (Pooled OOS, 2026Q3 Fold & LOCO Extrapolation)</b></summary>
@@ -736,9 +758,12 @@ Invoke-RestMethod -Method Post "[http://127.0.0.1:8000/api/v1/recommend](http://
 
 ---
 
-## API Reference (`v2.2.0` — 17 Endpoints)
+## API v2.3.0 Multi-Region Endpoints
 
-All endpoints live in `src/api/main.py` and enforce strict finite RFC-8259 JSON (`NaN` / `Infinity` converted to `null`). Interactive OpenAPI docs run at `http://127.0.0.1:8000/docs`.
+- `GET /api/v1/regions` — Active Maharashtra region registry with map camera presets, bounding boxes, job hubs, corridors, stamp duty rules, and live hex stats.
+- `?region={mmr|pmr|nagpur|nashik|sambhajinagar}` supported on `/api/v1/hexes`, `/api/v1/hexes/geojson`, `/api/v1/screener/boom`, `/api/v1/screener/top`, `/api/v1/corridors/summary`, `/api/v1/infrastructure`, `/api/v1/infrastructure/geojson`, and `/api/v1/search`.
+- `POST /api/v1/recommend` — Accepts optional `region` and regional `work_hub` IDs (e.g., `hinjewadi`, `mihan_sez`, `satpur_midc`, `shendra_auric`).
+- `POST /api/v1/hex/{h3_id}/deal-calculator` — Applies dynamic FY 2026–27 Maharashtra jurisdiction stamp duty and female rebate rules per hex.
 
 ### Core Map, Screener & Market Intelligence
 
