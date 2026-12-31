@@ -16,7 +16,10 @@ import { platformApi } from '../lib/platformApi';
 import { isMobile, reducedMotion, setStage, useStage, type Scene, type Stage } from '../lib/motion';
 import { navigate, useMapFocus } from '../lib/router';
 import { useRegionState } from '../lib/regionStore';
-
+import {
+  useDiscoveryMapState,
+  type DiscoveryHexFeatureProps,
+} from '../lib/discoveryApi';
 maplibregl.setWorkerUrl(workerUrl);
 
 type RGB = [number, number, number];
@@ -39,6 +42,7 @@ const CAMERA: Record<Exclude<Scene, 'off'>, { center: [number, number]; zoom: nu
   risk: { center: [72.96, 19.2], zoom: 10.0, pitch: 20, bearing: 0 },
   future: { center: [73.02, 19.14], zoom: 10.0, pitch: 56, bearing: 24 },
   network: { center: [72.98, 19.14], zoom: 10.1, pitch: 40, bearing: -8 },
+  discovery: { center: [76.45, 19.25], zoom: 6.25, pitch: 38, bearing: -6 },
   cta: { center: [72.99, 19.17], zoom: 9.6, pitch: 55, bearing: 30 },
 };
 
@@ -112,6 +116,7 @@ export default function MapStage({ data }: { data: Dataset }) {
   const { regionId, activeRegion } = useRegionState();
   const stage = useStage();
   const focus = useMapFocus();
+  const disc = useDiscoveryMapState();
   const host = useRef<HTMLDivElement>(null);
   const tip = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
@@ -171,7 +176,8 @@ export default function MapStage({ data }: { data: Dataset }) {
     if (!m || stage.scene === 'off') return;
     const cam = CAMERA[stage.scene];
     const mobile = isMobile();
-    const useMmrPreset = regionId === 'mmr';
+    const isStatewide = stage.scene === 'discovery';
+    const useMmrPreset = regionId === 'mmr' || isStatewide;
     const regCam = activeRegion.camera;
     const center = focus.focusCenter ?? (useMmrPreset ? cam.center : regCam.center);
     const baseZoom = useMmrPreset ? cam.zoom : regCam.zoom;
@@ -182,10 +188,15 @@ export default function MapStage({ data }: { data: Dataset }) {
     const w = window.innerWidth;
     const side = stage.scene === 'risk' ? 'right' : stage.scene === 'cta' || stage.scene === 'future' ? null : 'left';
     const padding = { top: 0, bottom: mobile ? window.innerHeight * 0.35 : 0, left: 0, right: 0 };
-    if (side && !mobile) padding[side] = w * (stage.scene === 'hero' ? 0.32 : 0.28);
+    if (isStatewide && !mobile) {
+      padding.left = disc.inspectMode ? Math.min(340, w * 0.24) : Math.min(560, w * 0.38);
+      padding.top = 64;
+    } else if (side && !mobile) {
+      padding[side] = w * (stage.scene === 'hero' ? 0.32 : 0.28);
+    }
     if (reducedMotion()) m.jumpTo({ ...target, padding });
     else m.flyTo({ ...target, padding, duration: focus.focusCenter ? 1400 : stage.scene === 'hero' ? 2400 : 1800, curve: 1.3, essential: false });
-  }, [stage.scene, focus.focusCenter, focus.focusZoom, regionId, activeRegion]);
+  }, [stage.scene, focus.focusCenter, focus.focusZoom, regionId, activeRegion, disc.inspectMode]);
 
   useEffect(() => {
     setSpill([]);
@@ -207,6 +218,78 @@ export default function MapStage({ data }: { data: Dataset }) {
     const hasHighlights = hlSet.size > 0;
     const showRoutes = stage.scene === 'infra' || stage.scene === 'network' || stage.scene === 'future' || stage.scene === 'hero';
     const routes = allProjects.filter((p) => stage.scene !== 'future' || p.year <= stage.year);
+
+    if (stage.scene === 'discovery') {
+      const hasSel = Boolean(disc.selectedClusterId);
+      const discHover = ({ object, x, y }: PickingInfo<DiscoveryHexFeatureProps>) => {
+        const el = tip.current;
+        if (!el) return;
+        if (!object) { el.style.opacity = '0'; return; }
+        const probTxt = object.prob_2026_2030 !== null ? `${(object.prob_2026_2030 * 100).toFixed(1)}%` : 'no data';
+        const catTxt = object.catalyst_uplift_pp !== null ? `+${object.catalyst_uplift_pp.toFixed(1)}pp` : '—';
+        const builtTxt = object.dw_built_2026 !== null ? `${(object.dw_built_2026 * 100).toFixed(1)}%` : 'no data';
+        el.style.opacity = '1';
+        el.style.transform = `translate(${x + 14}px, ${y + 14}px)`;
+        el.textContent =
+          `${object.cluster_name ?? object.h3_res6}\n` +
+          `${object.district} · ${object.archetype}\n` +
+          `2026–30 prob ${probTxt}  Catalyst ${catTxt}\n` +
+          `2026 built ${builtTxt}  ${object.is_net_new_cluster ? 'Net-new' : 'Expansion'}`;
+      };
+
+      const dKey = [disc.selectedClusterId ?? '', disc.hexes.length, disc.inspectMode];
+      overlay.current?.setProps({
+        layers: [
+          new H3HexagonLayer<DiscoveryHexFeatureProps>({
+            id: 'discovery-res6',
+            data: disc.hexes,
+            getHexagon: (h) => h.h3_res6,
+            coverage: 0.88,
+            extruded: !mobile,
+            pickable: true,
+            autoHighlight: true,
+            highlightColor: [...C.bone, 110] as RGBA,
+            getFillColor: (h) => {
+              if (h.prob_2026_2030 === null) return [...C.slate, 120] as RGBA;
+              const t = Math.min(1, Math.max(0, (h.prob_2026_2030 - 0.35) / 0.55));
+              const isSel = hasSel && h.cluster_id === disc.selectedClusterId;
+              const col = isSel ? C.marigold : mix(C.slate, C.marigold, t);
+              const alpha = hasSel ? (isSel ? 245 : 70) : 215;
+              return [...col, alpha] as RGBA;
+            },
+            getElevation: (h) => {
+              const p = h.prob_2026_2030 ?? 0;
+              const isSel = hasSel && h.cluster_id === disc.selectedClusterId;
+              const scale = disc.inspectMode ? 0.45 : 0.65;
+              return (1200 + p * 11000) * scale * (isSel ? 1.45 : 1);
+            },
+            updateTriggers: { getFillColor: dKey, getElevation: dKey },
+            transitions: still ? {} : { getFillColor: 900, getElevation: 1100 },
+            onHover: discHover,
+            onClick: ({ object }) => {
+              if (!object?.cluster_id) return;
+              navigate(`/discovery/${encodeURIComponent(object.cluster_id)}`);
+            },
+          }),
+          new TextLayer<{ name: string; at: [number, number] }>({
+            id: 'discovery-label',
+            data: !mobile && disc.selectedLabel ? [disc.selectedLabel] : [],
+            getPosition: (d) => d.at,
+            getText: (d) => d.name,
+            characterSet: 'auto',
+            getSize: 12,
+            getPixelOffset: [0, -28],
+            getColor: [...C.bone, 255] as RGBA,
+            fontFamily: 'IBM Plex Mono, monospace',
+            background: true,
+            getBackgroundColor: [...C.ink, 230] as RGBA,
+            backgroundPadding: [8, 4],
+            parameters: { depthCompare: 'always' },
+          }),
+        ],
+      });
+      return;
+    }
 
     const hover = ({ object, x, y }: PickingInfo<Hex>) => {
       const el = tip.current;
@@ -320,7 +403,7 @@ export default function MapStage({ data }: { data: Dataset }) {
     };
     frame = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(frame);
-  }, [data, stage, spill, focus, liveProjects, regionId, activeRegion]);
+  }, [data, stage, spill, focus, liveProjects, regionId, activeRegion, disc]);
 
   return (
     <div

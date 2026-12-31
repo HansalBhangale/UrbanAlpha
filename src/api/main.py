@@ -21,7 +21,7 @@ from src.api.regions_router import (
     filter_df_by_region,
     resolve_work_hub,
 )
-
+from src.api.discovery_router import create_discovery_router
 
 ROOT = Path(__file__).resolve().parents[2]
 LIVE_PATH = ROOT / "artifacts" / "predictions" / "urban_alpha_live_2026q3.parquet"
@@ -260,6 +260,8 @@ def _get_live_df_for_regions() -> pd.DataFrame | None:
 
 
 app.include_router(create_regions_router(_get_live_df_for_regions))
+app.include_router(create_regions_router(_get_live_df_for_regions))
+app.include_router(create_discovery_router())
 
 
 @app.get("/health")

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
-export type PageId = 'home' | 'screener' | 'dossier' | 'matchmaker' | 'compare' | 'audit';
+export type PageId = 'home' | 'screener' | 'dossier' | 'matchmaker' | 'compare' | 'audit' | 'discovery';
 
 export interface RouteState {
   page: PageId;
@@ -25,7 +25,7 @@ function parseHash(): RouteState {
   const segs = pathPart.split('/').filter(Boolean);
   const head = segs[0] ?? '';
   const query = new URLSearchParams(queryPart);
-  if (head === 'screener' || head === 'dossier' || head === 'matchmaker' || head === 'compare' || head === 'audit') {
+  if (head === 'screener' || head === 'dossier' || head === 'matchmaker' || head === 'compare' || head === 'audit' || head === 'discovery') {
     return { page: head, param: segs[1] ? decodeURIComponent(segs[1]) : null, query };
   }
   return { page: 'home', param: null, query };

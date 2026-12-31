@@ -9,6 +9,7 @@ import { RegionSwitcher } from './RegionSwitcher';
 const NAV_PAGES: { page: PageId; path: string; label: string }[] = [
   { page: 'home', path: '/', label: 'Story' },
   { page: 'screener', path: '/screener', label: 'Screener' },
+  { page: 'discovery', path: '/discovery', label: 'Discovery' },
   { page: 'dossier', path: '/dossier', label: 'Dossier' },
   { page: 'matchmaker', path: '/matchmaker', label: 'Matchmaker' },
   { page: 'compare', path: '/compare', label: 'Compare' },

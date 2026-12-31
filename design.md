@@ -105,6 +105,7 @@ Reuse these before inventing new ones. A new animation gets a new row.
 | M24 | Constraint filter funnel | 4-stage narrowing bar (`grid → pool → strict → shortlist`) + live hub arcs | `MatchmakerPage` |
 | M25 | Winner beacon | per-metric marigold top bar & badge across 2–5 compared columns | `ComparePage` |
 | M26 | Gate pass sequence & CQR gauge | staggered promotion-gate ticks + calibrated 75–88% coverage needle | `AuditPage` |
+| M27 | Map inspect dock fold | intro card swaps with compact bottom-left dock (`SPRING_SOFT`); camera pads left to clear dock | `DiscoveryPage` |
 | G1 | Hex reveal wave | cells rise outward from Thane | map |
 | G2 | Scene fly-through | `flyTo` 2.2s (hero 4.2s), copy side kept clear with padding | map |
 | G3 | Colour and height morph | fill 900ms, elevation 1100ms | map |
@@ -124,6 +125,7 @@ Sections never draw on the map. They call `setStage({ scene, year, risk, project
 | `infra`, `network` | slate, routes and hubs on top | flat |
 | `future` | today's fair value; 2029 adds projection | fair or projected value |
 | `risk` | slate to vermilion or marigold | risk value |
+| `discovery` | slate to marigold by 2026–30 takeoff prob; active cluster highlighted | height by prob, boosted on active cluster |
 | `off` | map hidden, render loop idles | |
 
 ## 9. Accessibility and performance

@@ -21,7 +21,7 @@ import { AuditPage } from './pages/AuditPage';
 import { useDataset } from './lib/api';
 import { EASE, ScrollTrigger, gsap, reducedMotion, setStage } from './lib/motion';
 import { resetMapFocus, useRoute } from './lib/router';
-
+import { DiscoveryPage } from './pages/DiscoveryPage';
 const MapStage = lazy(() => import('./map/MapStage'));
 
 function useSmoothScroll(routeKey: string) {
@@ -61,7 +61,8 @@ function App() {
   const data = useDataset();
   const route = useRoute();
   const ready = data.status !== 'loading';
-  const routeKey = `${route.page}:${route.param ?? ''}`;
+  const routeKey =
+    route.page === 'discovery' ? 'discovery' : `${route.page}:${route.param ?? ''}`;
 
   useSmoothScroll(routeKey);
   useSceneVisibility(ready, routeKey);
@@ -109,6 +110,7 @@ function App() {
               </>
             )}
             {route.page === 'screener' && <ScreenerPage />}
+            {route.page === 'discovery' && <DiscoveryPage initialClusterId={route.param} />}
             {route.page === 'dossier' && <DossierPage h3Id={route.param} />}
             {route.page === 'matchmaker' && <MatchmakerPage />}
             {route.page === 'compare' && <ComparePage />}

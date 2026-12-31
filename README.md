@@ -512,6 +512,34 @@ sequenceDiagram
 
 ---
 
+## Statewide Maharashtra Cluster Discovery (2026–2030)
+
+An unbiased, price-blind emergence radar covering all **36 Maharashtra districts** across **8,841 H3 Resolution-6 hexagons** (~36.1 km² each). Built from 2019–2026 Google Earth Engine telemetry (Dynamic World built-up/bare fractions, VIIRS nighttime radiance, SRTM slope/elevation, WorldCover) plus operational and 2026–2030 pipeline infrastructure gravity.
+
+### Leave-District-Out Validation (`v2.1-calibrated-watershed`)
+Trained strictly on 2019–2021 features to predict 2021–2025 physical takeoffs (top 5% statewide built-up + VIIRS surge) under **6-fold `StratifiedGroupKFold` grouped by district** using a Logloss-calibrated monotonic `CatBoost + HistGradientBoosting` ensemble:
+
+| Slice | Cells (`n`) | ROC-AUC | PR-AUC (vs. Random) | Precision@50 (Lift) |
+| :--- | :---: | :---: | :---: | :---: |
+| **Statewide Pooled** | 8,000 | **0.9292** | **0.4949** (`9.9×`) | **78.0%** (`15.6×`) |
+| **Unmapped Districts Only** *(outside 5 metros)* | 7,882 | **0.9192** | **0.4060** (`9.8×`) | `14.5×` lift |
+| **Greenfield Frontier** *(`dw_built < 0.22`)* | 7,846 | **0.9203** | **0.4421** (`10.9×`) | `16.3×` lift |
+
+* **Blind Historical Landmark Recovery:** 9/9 confirmed 2021–2025 boom pockets (Bhiwandi, Sinnar, Ulwe/NMIA, Chakan, Kagal, Shendra AURIC, Hadapsar/Wagholi, Hinjewadi West, MIHAN) flagged inside the **Top 0.1%–1.1% statewide** while their entire district was held out.
+* **Monotonic Catalyst Uplift:** Guaranteed non-negative (`+0.00pp` to `+12.14pp`) across Vadhavan Port, VAMC, Pune Ring Road, Jalna–Nanded, and Shaktipeeth Expressways.
+* **Auto-Discovered 2026–2030 Clusters:** **127** disambiguated clusters via 2-ring local-peak watershed clustering — **66 Greenfield Frontier** (54 net-new) and **61 Active Expansion** (45 net-new).
+
+### Discovery API Endpoints (`/api/v1/discovery/*`)
+| Endpoint | Description |
+| :--- | :--- |
+| `GET /api/v1/discovery/summary` | LDO CV metrics, blind landmark recovery, driver importances, and filter metadata |
+| `GET /api/v1/discovery/clusters` | Filterable & sortable Tier A/B cluster leaderboard (`tier`, `net_new_only`, `archetype`, `district`, `sort_by`) |
+| `GET /api/v1/discovery/clusters/{cluster_id}` | Per-hex `2021 → 2026` telemetry dossier and RFC 7946 GeoJSON polygons |
+| `GET /api/v1/discovery/geojson` | Res-6 hexagon `FeatureCollection` for the single-WebGL `MapStage` discovery scene |
+| `GET /api/v1/discovery/districts` | 36-district Maharashtra emergence rollup |
+
+---
+
 # Audited Benchmarks
 
 > [!IMPORTANT]

@@ -15,7 +15,18 @@ export const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: r
 export const isMobile = () => window.matchMedia('(max-width: 800px)').matches;
 
 /** What the single persistent map is currently showing. */
-export type Scene = 'hero' | 'fair' | 'infra' | 'growth' | 'risk' | 'future' | 'network' | 'cta' | 'off';
+/** What the single persistent map is currently showing. */
+export type Scene =
+  | 'hero'
+  | 'fair'
+  | 'infra'
+  | 'growth'
+  | 'risk'
+  | 'future'
+  | 'network'
+  | 'discovery'
+  | 'cta'
+  | 'off';
 export type RiskLayer = 'flood' | 'delay' | 'liquidity';
 
 export interface Stage {
