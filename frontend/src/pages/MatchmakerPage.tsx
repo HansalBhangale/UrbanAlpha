@@ -11,18 +11,9 @@ import {
 } from '../lib/platformApi';
 import { EASE, SPRING, setStage } from '../lib/motion';
 import { navigate, setMapFocus, toggleCompare, useCompareIds } from '../lib/router';
+import { useRegionState } from '../lib/regionStore';
 
 type HubKey = RecommendPayload['work_hub'];
-
-const WORK_HUBS: { id: HubKey; label: string; at: [number, number] | null }[] = [
-  { id: 'any', label: 'Any nearest hub', at: null },
-  { id: 'bkc', label: 'BKC', at: [72.868, 19.065] },
-  { id: 'lower_parel', label: 'Lower Parel', at: [72.831, 18.998] },
-  { id: 'thane_wagle', label: 'Thane Wagle', at: [72.952, 19.197] },
-  { id: 'airoli', label: 'Airoli IT', at: [72.999, 19.158] },
-  { id: 'belapur', label: 'CBD Belapur', at: [73.039, 19.023] },
-  { id: 'nmia', label: 'NMIA Airport', at: [73.068, 18.990] },
-];
 
 const PRIORITIES: { id: RecommendPayload['priority']; label: string; hint: string }[] = [
   { id: 'balanced', label: 'Balanced', hint: '30% growth · 25% value · 20% livability · 15% safety · 10% commute' },
@@ -33,6 +24,11 @@ const PRIORITIES: { id: RecommendPayload['priority']; label: string; hint: strin
 ];
 
 export function MatchmakerPage() {
+  const { regionId, activeRegion } = useRegionState();
+  const WORK_HUBS: { id: string; label: string; at: [number, number] | null }[] = [
+    { id: 'any', label: 'Any nearest hub', at: null },
+    ...activeRegion.hubs.map((h) => ({ id: h.id, label: h.name, at: h.at })),
+  ];
   const [form, setForm] = useState<RecommendPayload>({
     max_budget_lakhs: 110,
     include_closing_costs_in_budget: false,
@@ -53,8 +49,18 @@ export function MatchmakerPage() {
   const [totalHexes, setTotalHexes] = useState<number | null>(null);
   const compareIds = useCompareIds();
 
-  const activeHub = WORK_HUBS.find((h) => h.id === form.work_hub)!;
+  const activeHub = WORK_HUBS.find((h) => h.id === form.work_hub) ?? WORK_HUBS[0];
   const activePriority = PRIORITIES.find((p) => p.id === form.priority)!;
+
+  useEffect(() => {
+    setForm((f) => ({
+      ...f,
+      region: regionId,
+      work_hub: (activeRegion.hubs[0]?.id ?? 'any') as HubKey,
+      corridors: null,
+    }));
+    setTotalHexes(activeRegion.stats.hex_count);
+  }, [regionId, activeRegion]);
 
   useEffect(() => {
     setStage({ scene: 'infra', project: null });
@@ -75,7 +81,7 @@ export function MatchmakerPage() {
     const t = window.setTimeout(() => {
       setBusy(true);
       setErr(null);
-      platformApi.recommend(form)
+      platformApi.recommend({ ...form, region: regionId })
         .then((data) => {
           if (!alive) return;
           setRes(data);
@@ -91,7 +97,7 @@ export function MatchmakerPage() {
         .finally(() => alive && setBusy(false));
     }, 180);
     return () => { alive = false; clearTimeout(t); };
-  }, [form, activeHub.at, attempt]);
+  }, [form, activeHub.at, attempt, regionId]);
 
   const gridTotal = totalHexes ?? res?.pool_checked ?? 0;
   const scale = (n: number, min: number) => (gridTotal > 0 ? Math.max(min, (n / gridTotal) * 100) : 0);
@@ -113,7 +119,7 @@ export function MatchmakerPage() {
           {/* M24 · Constraint Filter Funnel */}
           <div className="funnel" aria-live="polite">
             <div className="funnel__row">
-              <span>MMR H3 grid</span>
+              <span>{activeRegion.short_name} H3 grid</span>
               <div className="funnel__track"><span className="funnel__bar funnel__bar--slate" style={{ width: '100%' }} /></div>
               <b className="num">{gridTotal || '—'}</b>
             </div>

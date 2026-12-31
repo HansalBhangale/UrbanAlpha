@@ -96,7 +96,7 @@ async function load(): Promise<Dataset> {
   try {
     const [geo, list] = await Promise.all([
       getJson('/api/v1/hexes/geojson'),
-      getJson('/api/v1/hexes?limit=209').catch(() => []),
+      getJson('/api/v1/hexes?limit=600').catch(() => []),
     ]);
     const merged = new Map<string, Row>();
     for (const f of (geo as { features?: { properties?: Row }[] }).features ?? []) {

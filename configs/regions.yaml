@@ -1,0 +1,302 @@
+# UrbanAlpha — Urban Maharashtra Regional Registry
+# Single source of truth for region cameras, corridors, job hubs, and FY 2026-27 Maharashtra stamp duty rules.
+
+default_region: mmr
+
+regions:
+  mmr:
+    region_id: mmr
+    display_name: Mumbai Metropolitan Region
+    short_name: MMR
+    status: active
+    camera:
+      center: [72.99, 19.17]
+      zoom: 9.9
+      pitch: 52
+      bearing: -18
+    bbox: [72.75, 18.88, 73.32, 19.52]
+    stamp_duty:
+      default_male_pct: 7.0
+      female_rebate_pct: 1.0
+      registration_pct: 1.0
+      registration_cap_inr: 30000
+      registration_cap_threshold_inr: 3000000
+      rule_label: "FY 2026-27 Outer-MMR Municipal Corp (5% base + 1% Metro Cess + 1% LBT; 1% rebate for women buyers)"
+      corridor_overrides:
+        mumbai_bmc:
+          male_pct: 6.0
+          rule_label: "FY 2026-27 Mumbai BMC (5% base + 1% Metro Cess; 1% rebate for women buyers)"
+    hubs:
+      - id: bkc
+        name: BKC
+        role: cbd
+        lat: 19.065
+        lon: 72.868
+        commute_col: road_tt_bkc_min
+      - id: lower_parel
+        name: Lower Parel
+        role: cbd
+        lat: 18.998
+        lon: 72.831
+        commute_col: road_tt_lower_parel_min
+      - id: thane_wagle
+        name: Thane Wagle
+        role: it
+        lat: 19.197
+        lon: 72.952
+        commute_col: road_tt_thane_wagle_min
+      - id: airoli
+        name: Airoli IT
+        role: it
+        lat: 19.158
+        lon: 72.999
+        commute_col: road_tt_airoli_min
+      - id: belapur
+        name: CBD Belapur
+        role: cbd
+        lat: 19.023
+        lon: 73.039
+        commute_col: road_tt_belapur_min
+      - id: nmia
+        name: NMIA Airport
+        role: airport
+        lat: 18.990
+        lon: 73.068
+        commute_col: road_tt_nmia_min
+    corridors:
+      - thane
+      - navi_mumbai
+      - panvel
+      - kalyan_dombivli
+      - mira_bhayandar
+      - vasai_virar
+      - bhiwandi
+
+  pmr:
+    region_id: pmr
+    display_name: Pune Metropolitan Region
+    short_name: Pune
+    status: active
+    camera:
+      center: [73.8567, 18.5204]
+      zoom: 9.8
+      pitch: 50
+      bearing: -12
+    bbox: [73.55, 18.25, 74.20, 18.85]
+    stamp_duty:
+      default_male_pct: 7.0
+      female_rebate_pct: 1.0
+      registration_pct: 1.0
+      registration_cap_inr: 30000
+      registration_cap_threshold_inr: 3000000
+      rule_label: "FY 2026-27 Pune PMC/PCMC (5% base + 1% Metro Cess + 1% LBT; 1% rebate for women buyers)"
+      corridor_overrides:
+        chakan_talegaon:
+          male_pct: 5.0
+          rule_label: "FY 2026-27 PMRDA Municipal Council / Non-Metro (5% male; 4% women)"
+        purandar_saswad:
+          male_pct: 4.0
+          rule_label: "FY 2026-27 PMRDA Gram Panchayat / Rural (4% male; 3% women)"
+    hubs:
+      - id: shivajinagar
+        name: Shivajinagar CBD
+        role: cbd
+        lat: 18.5308
+        lon: 73.8475
+        commute_col: road_tt_shivajinagar_min
+      - id: hinjewadi
+        name: Hinjewadi IT Park
+        role: it
+        lat: 18.5913
+        lon: 73.7389
+        commute_col: road_tt_hinjewadi_min
+      - id: kharadi_eon
+        name: Kharadi EON IT
+        role: it
+        lat: 18.5515
+        lon: 73.9477
+        commute_col: road_tt_kharadi_eon_min
+      - id: magarpatta
+        name: Magarpatta Cybercity
+        role: it
+        lat: 18.5158
+        lon: 73.9272
+        commute_col: road_tt_magarpatta_min
+      - id: chakan_midc
+        name: Chakan MIDC
+        role: industrial
+        lat: 18.7606
+        lon: 73.8636
+        commute_col: road_tt_chakan_midc_min
+      - id: pune_airport
+        name: Pune Airport (Lohegaon)
+        role: airport
+        lat: 18.5821
+        lon: 73.9197
+        commute_col: road_tt_pune_airport_min
+    corridors:
+      - hinjewadi_wakad
+      - baner_balewadi
+      - kharadi_wagholi
+      - hadapsar_magarpatta
+      - pcmc_pimpri
+      - chakan_talegaon
+      - purandar_saswad
+
+  nagpur:
+    region_id: nagpur
+    display_name: Nagpur Metropolitan Region
+    short_name: Nagpur
+    status: active
+    camera:
+      center: [79.0882, 21.1458]
+      zoom: 10.2
+      pitch: 48
+      bearing: -10
+    bbox: [78.88, 20.92, 79.28, 21.32]
+    stamp_duty:
+      default_male_pct: 7.0
+      female_rebate_pct: 1.0
+      registration_pct: 1.0
+      registration_cap_inr: 30000
+      registration_cap_threshold_inr: 3000000
+      rule_label: "FY 2026-27 Nagpur NMC (5% base + 1% Metro Cess + 1% LBT; 1% rebate for women buyers)"
+      corridor_overrides: {}
+    hubs:
+      - id: sitabuldi
+        name: Sitabuldi CBD
+        role: cbd
+        lat: 21.1449
+        lon: 79.0820
+        commute_col: road_tt_sitabuldi_min
+      - id: mihan_sez
+        name: MIHAN SEZ
+        role: it
+        lat: 21.0556
+        lon: 79.0439
+        commute_col: road_tt_mihan_sez_min
+      - id: hingna_midc
+        name: Hingna MIDC
+        role: industrial
+        lat: 21.1112
+        lon: 78.9950
+        commute_col: road_tt_hingna_midc_min
+      - id: nagpur_airport
+        name: Nagpur Airport
+        role: airport
+        lat: 21.0922
+        lon: 79.0472
+        commute_col: road_tt_nagpur_airport_min
+    corridors:
+      - wardha_road_mihan
+      - besa_pipla
+      - hingna_wanadongri
+      - koradi_manish_nagar
+      - central_nagpur
+
+  nashik:
+    region_id: nashik
+    display_name: Nashik Urban Corridor
+    short_name: Nashik
+    status: active
+    camera:
+      center: [73.7898, 19.9975]
+      zoom: 10.4
+      pitch: 45
+      bearing: -8
+    bbox: [73.60, 19.82, 74.05, 20.15]
+    stamp_duty:
+      default_male_pct: 5.0
+      female_rebate_pct: 1.0
+      registration_pct: 1.0
+      registration_cap_inr: 30000
+      registration_cap_threshold_inr: 3000000
+      rule_label: "FY 2026-27 Nashik Municipal Corp (5% base, no Metro Cess; 1% rebate for women buyers)"
+      corridor_overrides: {}
+    hubs:
+      - id: cbs_nashik
+        name: Nashik CBS
+        role: cbd
+        lat: 20.0005
+        lon: 73.7826
+        commute_col: road_tt_cbs_nashik_min
+      - id: satpur_midc
+        name: Satpur MIDC
+        role: industrial
+        lat: 20.0012
+        lon: 73.7279
+        commute_col: road_tt_satpur_midc_min
+      - id: ambad_midc
+        name: Ambad MIDC
+        role: industrial
+        lat: 19.9547
+        lon: 73.7433
+        commute_col: road_tt_ambad_midc_min
+      - id: sinnar_sez
+        name: Sinnar SEZ
+        role: industrial
+        lat: 19.8456
+        lon: 73.9985
+        commute_col: road_tt_sinnar_sez_min
+      - id: ozar_airport
+        name: Ozar Airport
+        role: airport
+        lat: 20.1194
+        lon: 73.9136
+        commute_col: road_tt_ozar_airport_min
+    corridors:
+      - gangapur_road
+      - pathardi_indira_nagar
+      - nashik_road
+      - satpur_ambad
+      - sinnar_igatpuri
+
+  sambhajinagar:
+    region_id: sambhajinagar
+    display_name: Chhatrapati Sambhajinagar (AURIC)
+    short_name: Sambhajinagar
+    status: active
+    camera:
+      center: [75.3433, 19.8762]
+      zoom: 10.4
+      pitch: 45
+      bearing: -8
+    bbox: [75.15, 19.75, 75.58, 20.00]
+    stamp_duty:
+      default_male_pct: 5.0
+      female_rebate_pct: 1.0
+      registration_pct: 1.0
+      registration_cap_inr: 30000
+      registration_cap_threshold_inr: 3000000
+      rule_label: "FY 2026-27 Chhatrapati Sambhajinagar Municipal Corp (5% base; 1% rebate for women buyers)"
+      corridor_overrides: {}
+    hubs:
+      - id: kranti_chowk
+        name: Kranti Chowk CBD
+        role: cbd
+        lat: 19.8745
+        lon: 75.3278
+        commute_col: road_tt_kranti_chowk_min
+      - id: waluj_midc
+        name: Waluj MIDC
+        role: industrial
+        lat: 19.8398
+        lon: 75.2361
+        commute_col: road_tt_waluj_midc_min
+      - id: shendra_auric
+        name: Shendra AURIC (DMIC)
+        role: industrial
+        lat: 19.8691
+        lon: 75.5023
+        commute_col: road_tt_shendra_auric_min
+      - id: chikalthana_airport
+        name: Sambhajinagar Airport
+        role: airport
+        lat: 19.8627
+        lon: 75.3981
+        commute_col: road_tt_chikalthana_airport_min
+    corridors:
+      - cidco_jalna_road
+      - waluj_paithan_road
+      - shendra_auric_dmic
+      - beed_bypass_satara

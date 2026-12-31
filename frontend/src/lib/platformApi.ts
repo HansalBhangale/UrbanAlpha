@@ -280,6 +280,7 @@ export interface SearchHit {
 }
 
 export interface RecommendPayload {
+  region?: string;
   max_budget_lakhs: number;
   include_closing_costs_in_budget: boolean;
   min_carpet_sqft: number;
@@ -359,14 +360,19 @@ export interface HealthResponse {
 
 export const platformApi = {
   health: () => req<HealthResponse>('/health'),
-  infraGeo: (params?: { status?: string; mode?: string }) => {
+  infraGeo: (params?: { status?: string; mode?: string; region?: string }) => {
     const q = new URLSearchParams();
     if (params?.status) q.set('status', params.status);
     if (params?.mode) q.set('mode', params.mode);
+    if (params?.region && params.region !== 'all') q.set('region', params.region);
     return req<InfraGeoResponse>(`/api/v1/infrastructure/geojson${q.toString() ? `?${q}` : ''}`);
   },
-  corridors: () => req<{ corridors: CorridorSummary[] }>('/api/v1/corridors/summary'),
+  corridors: (region?: string) => {
+    const q = region && region !== 'all' ? `?region=${encodeURIComponent(region)}` : '';
+    return req<{ corridors: CorridorSummary[] }>(`/api/v1/corridors/summary${q}`);
+  },
   boomScreener: (p: {
+    region?: string;
     segment?: string;
     corridor?: string;
     rank_by?: 'investable_alpha' | 'structural_boom';
@@ -382,14 +388,14 @@ export const platformApi = {
       `/api/v1/screener/boom?${q}`,
     );
   },
-  topValue: (p: { corridor?: string; exclude_high_flood?: boolean; include_frontier?: boolean; limit?: number }) => {
+  topValue: (p: { region?: string; corridor?: string; exclude_high_flood?: boolean; include_frontier?: boolean; limit?: number }) => {
     const q = new URLSearchParams();
     Object.entries(p).forEach(([k, v]) => {
       if (v !== undefined && v !== '' && v !== 'all') q.set(k, String(v));
     });
     return req<{ as_of_quarter: string; count: number; opportunities: ScreenerRow[] }>(`/api/v1/screener/top?${q}`);
   },
-  listHexes: (p: { corridor?: string; segment?: string; exclude_high_flood?: boolean; sort_by?: string; limit?: number }) => {
+  listHexes: (p: { region?: string; corridor?: string; segment?: string; exclude_high_flood?: boolean; sort_by?: string; limit?: number }) => {
     const q = new URLSearchParams();
     Object.entries(p).forEach(([k, v]) => {
       if (v !== undefined && v !== '' && v !== 'all') q.set(k, String(v));
@@ -406,10 +412,11 @@ export const platformApi = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
-  search: (query: string, limit = 8) =>
-    req<{ query: string; count: number; results: SearchHit[] }>(
-      `/api/v1/search?q=${encodeURIComponent(query)}&limit=${limit}`,
-    ),
+  search: (query: string, limit = 8, region?: string) => {
+    const q = new URLSearchParams({ q: query, limit: String(limit) });
+    if (region && region !== 'all') q.set('region', region);
+    return req<{ query: string; count: number; results: SearchHit[] }>(`/api/v1/search?${q}`);
+  },
   recommend: (body: RecommendPayload) =>
     req<RecommendResponse>('/api/v1/recommend', { method: 'POST', body: JSON.stringify(body) }),
   compare: (ids: string[]) => req<CompareResponse>(`/api/v1/compare?h3_ids=${encodeURIComponent(ids.join(','))}`),
