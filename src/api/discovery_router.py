@@ -15,7 +15,7 @@ import json
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Path as ApiPath, Query
 import h3
 import pandas as pd
 
@@ -165,14 +165,20 @@ def create_discovery_router(
 
     @router.get("/clusters")
     def list_discovered_clusters(
-        tier: Literal["all", "greenfield_frontier", "active_expansion"] = Query("all"),
-        net_new_only: bool = Query(False),
-        archetype: str | None = Query(None),
-        district: str | None = Query(None),
-        min_prob: float = Query(0.0, ge=0.0, le=1.0),
-        min_catalyst_uplift_pp: float = Query(0.0, ge=0.0),
-        sort_by: Literal["rank", "prob", "catalyst", "area"] = Query("rank"),
-        limit: int = Query(50, ge=1, le=200),
+        tier: Literal["all", "greenfield_frontier", "active_expansion"] = Query(
+            "all", description="Filter by radar tier: all, greenfield_frontier, or active_expansion"
+        ),
+        net_new_only: bool = Query(False, description="Only return clusters outside the five pre-mapped metros"),
+        archetype: str | None = Query(None, description="Case-insensitive substring filter on cluster archetype"),
+        district: str | None = Query(None, description="Comma-separated district names (e.g., Thane,Raigad)"),
+        min_prob: float = Query(0.0, ge=0.0, le=1.0, description="Minimum mean 2026-2030 takeoff probability (0-1)"),
+        min_catalyst_uplift_pp: float = Query(
+            0.0, ge=0.0, description="Minimum mean catalyst uplift in percentage points"
+        ),
+        sort_by: Literal["rank", "prob", "catalyst", "area"] = Query(
+            "rank", description="Sort order: rank (tier then tier_rank), prob, catalyst, or area"
+        ),
+        limit: int = Query(50, ge=1, le=200, description="Maximum number of clusters to return"),
     ) -> dict[str, Any]:
         """Filter and rank auto-discovered 2026-2030 Maharashtra emerging clusters."""
         clusters_doc = store.clusters_payload
@@ -226,7 +232,9 @@ def create_discovery_router(
         }
 
     @router.get("/clusters/{cluster_id}")
-    def get_cluster_detail(cluster_id: str) -> dict[str, Any]:
+    def get_cluster_detail(
+        cluster_id: str = ApiPath(..., description="Discovery cluster ID (e.g., MH-GF-009)")
+    ) -> dict[str, Any]:
         """Detailed cluster dossier with per-hex 2021->2026 telemetry and GeoJSON cells."""
         clusters = store.clusters_payload.get("clusters", [])
         target = next(
@@ -291,12 +299,16 @@ def create_discovery_router(
 
     @router.get("/geojson")
     def get_discovery_geojson(
-        tier: Literal["all", "greenfield_frontier", "active_expansion"] = Query("all"),
-        clustered_only: bool = Query(True),
-        net_new_only: bool = Query(False),
-        district: str | None = Query(None),
-        min_prob: float = Query(0.0, ge=0.0, le=1.0),
-        limit: int = Query(400, ge=1, le=2000),
+        tier: Literal["all", "greenfield_frontier", "active_expansion"] = Query(
+            "all", description="Filter by radar tier: all, greenfield_frontier, or active_expansion"
+        ),
+        clustered_only: bool = Query(True, description="Only return hexes assigned to a discovered cluster"),
+        net_new_only: bool = Query(
+            False, description="Only return net-new clusters or hexes outside the five pre-mapped metros"
+        ),
+        district: str | None = Query(None, description="Comma-separated district names (e.g., Thane,Raigad)"),
+        min_prob: float = Query(0.0, ge=0.0, le=1.0, description="Minimum 2026-2030 takeoff probability (0-1)"),
+        limit: int = Query(400, ge=1, le=2000, description="Maximum number of hex features to return"),
     ) -> dict[str, Any]:
         """GeoJSON FeatureCollection of Res-6 emerging hexagons for the Discovery Radar map."""
         df = store.hex_df

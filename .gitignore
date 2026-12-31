@@ -17,3 +17,7 @@ artifacts/releases/
 frontend/node_modules/
 frontend/dist/
 audit.md
+videos
+docs
+scripts
+tests/test_promo_walkthrough_assets.py

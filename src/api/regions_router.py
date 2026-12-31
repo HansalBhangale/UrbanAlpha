@@ -174,6 +174,7 @@ def create_regions_router(
 
     @router.get("/api/v1/regions")
     def list_regions() -> dict[str, Any]:
+        """Return active Maharashtra regions with map camera presets, hubs, corridors, stamp-duty rules, and live hex stats."""
         return build_regions_payload(loader())
 
     return router

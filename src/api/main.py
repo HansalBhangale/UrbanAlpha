@@ -11,7 +11,7 @@ import geopandas as gpd
 import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
-from fastapi import FastAPI, Header, HTTPException, Query
+from fastapi import FastAPI, Header, HTTPException, Path as ApiPath, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -64,11 +64,17 @@ class DealCalculatorRequest(BaseModel):
     quoted_price_sqft: float | None = Field(
         None, ge=1500.0, le=150000.0, description="Seller quoted ₹/sqft (defaults to hex observed or fair price)"
     )
-    buyer_type: Literal["male", "female_sole", "joint_mf", "joint_ff"] = "male"
-    property_status: Literal["ready", "under_construction"] = "ready"
-    down_payment_pct: float = Field(20.0, ge=10.0, le=100.0)
+    buyer_type: Literal["male", "female_sole", "joint_mf", "joint_ff"] = Field(
+        "male", description="Buyer registration category (drives stamp duty rate and female rebate)"
+    )
+    property_status: Literal["ready", "under_construction"] = Field(
+        "ready", description="'ready' (no GST) or 'under_construction' (1% affordable / 5% GST)"
+    )
+    down_payment_pct: float = Field(
+        20.0, ge=10.0, le=100.0, description="Down payment as a percentage of agreement value"
+    )
     loan_interest_rate_pct: float = Field(8.75, ge=5.0, le=16.0, description="Annual floating loan rate (%)")
-    loan_tenure_years: int = Field(20, ge=1, le=30)
+    loan_tenure_years: int = Field(20, ge=1, le=30, description="Loan tenure in years")
     delay_projects: list[str] = Field(
         default_factory=list,
         description="Optional 2026-2029 project_ids to delay past 2029 (empty = all upcoming infra delayed)",
@@ -83,15 +89,19 @@ class RecommendRequest(BaseModel):
     include_closing_costs_in_budget: bool = Field(
         False, description="If true, reserves regional stamp duty/registration inside max_budget_lakhs"
     )
-    min_carpet_sqft: float = Field(650.0, ge=250.0, le=5000.0)
+    min_carpet_sqft: float = Field(650.0, ge=250.0, le=5000.0, description="Minimum acceptable carpet area in sq.ft.")
     work_hub: str = Field("any", description="Region hub ID (e.g., bkc, hinjewadi, mihan_sez) or 'any'")
-    max_commute_min: float = Field(55.0, ge=10.0, le=150.0)
+    max_commute_min: float = Field(55.0, ge=10.0, le=150.0, description="Maximum commute time in minutes to work_hub")
     corridors: list[str] | None = Field(None, description="Optional corridor whitelist")
-    include_frontier: bool = False
-    exclude_high_flood: bool = True
-    max_rera_delay_pct: float = Field(45.0, ge=0.0, le=100.0)
-    priority: Literal["balanced", "growth", "value", "livability", "low_risk"] = "balanced"
-    limit: int = Field(5, ge=1, le=20)
+    include_frontier: bool = Field(False, description="Include FRONTIER (unpriced) hexes in the candidate pool")
+    exclude_high_flood: bool = Field(True, description="Exclude HIGH_FLOOD hexes from matches")
+    max_rera_delay_pct: float = Field(
+        45.0, ge=0.0, le=100.0, description="Maximum acceptable MahaRERA project extension rate (%)"
+    )
+    priority: Literal["balanced", "growth", "value", "livability", "low_risk"] = Field(
+        "balanced", description="Ranking priority: balanced, growth, value, livability, or low_risk"
+    )
+    limit: int = Field(5, ge=1, le=20, description="Maximum number of recommendations to return")
 
 
 def _clean_json(obj: Any) -> Any:
@@ -241,6 +251,16 @@ app = FastAPI(
         "Maharashtra Deal/IRR Calculator, Buyer Matchmaker, and Double Machine Learning Causal Attribution."
     ),
     version="2.3.0",
+    openapi_tags=[
+        {"name": "platform", "description": "Region registry, infrastructure layers, map GeoJSON, search, and benchmarks."},
+        {"name": "screener", "description": "Ranked micro-market screening, corridor summaries, and hex filtering."},
+        {"name": "dossier", "description": "Single-hex fair value, explainability, stress-test, and deal calculator."},
+        {"name": "matchmaker", "description": "Constraint-based micro-market recommendations."},
+        {"name": "compare", "description": "Side-by-side comparison of 2-5 hexes."},
+        {"name": "discovery", "description": "Statewide price-blind emergence clusters and validation."},
+        {"name": "regions", "description": "Maharashtra region registry."},
+        {"name": "ops", "description": "Health, monitoring, release, and reload operations."},
+    ],
     lifespan=lifespan,
 )
 
@@ -260,12 +280,12 @@ def _get_live_df_for_regions() -> pd.DataFrame | None:
 
 
 app.include_router(create_regions_router(_get_live_df_for_regions))
-app.include_router(create_regions_router(_get_live_df_for_regions))
 app.include_router(create_discovery_router())
 
 
-@app.get("/health")
+@app.get("/health", tags=["ops"])
 def health() -> dict:
+    """Liveness and readiness probe with API version and loaded artifact flags."""
     return {
         "status": "ok",
         "version": app.version,
@@ -283,7 +303,7 @@ def health() -> dict:
     }
 
 
-@app.get("/api/v1/benchmarks")
+@app.get("/api/v1/benchmarks", tags=["platform"])
 def get_benchmarks() -> dict:
     """Return audited OOS benchmarks across AVM (Phase 2/4), DML Causal (Phase 5), and Boom Engine v2.2."""
     def read_csv_safe(p: Path) -> list[dict]:
@@ -299,7 +319,7 @@ def get_benchmarks() -> dict:
     }
 
 
-@app.get("/api/v1/infrastructure")
+@app.get("/api/v1/infrastructure", tags=["platform"])
 def get_infrastructure(
     region: str | None = Query(None, description="Optional Maharashtra region_id filter"),
 ) -> dict:
@@ -323,7 +343,7 @@ def get_infrastructure(
     }
 
 
-@app.get("/api/v1/infrastructure/geojson")
+@app.get("/api/v1/infrastructure/geojson", tags=["platform"])
 def get_infrastructure_geojson(
     status: str | None = Query(None, description="OPEN, CATALYST_2026_2029, or PIPELINE_POST_2029"),
     mode: str | None = Query(None, description="metro, expressway, sea_link, airport, etc."),
@@ -408,10 +428,11 @@ def get_infrastructure_geojson(
     }
 
 
-@app.get("/api/v1/corridors/summary")
+@app.get("/api/v1/corridors/summary", tags=["screener"])
 def get_corridors_summary(
     region: str | None = Query(None, description="Optional Maharashtra region_id filter"),
 ) -> dict:
+    """Aggregate live corridor medians, rents, commute gains, flood/RERA risk, and causal CATE uplift."""
     df = filter_df_by_region(store.require_live(), region)
     if df.empty:
         return {"corridors": []}
@@ -445,20 +466,21 @@ def get_corridors_summary(
     return {"corridors": _clean_json(agg.round(3).to_dict(orient="records"))}
 
 
-@app.get("/api/v1/hexes")
+@app.get("/api/v1/hexes", tags=["screener"])
 def list_hexes(
     region: str | None = Query(None, description="Filter by Maharashtra region_id (mmr, pmr, nagpur, nashik, sambhajinagar)"),
     corridor: str | None = Query(None, description="Filter by corridor (e.g., thane, hinjewadi_wakad, wardha_road_mihan)"),
     segment: str | None = Query(None, description="LIQUID or FRONTIER"),
     tier: str | None = Query(None, description="Filter by investment_tier"),
     exclude_high_flood: bool = Query(False, description="Exclude hexes flagged HIGH_FLOOD (>= 0.50)"),
-    unpriced_catalyst_only: bool = Query(False),
-    max_price_sqft: float | None = Query(None),
-    max_flood_risk: float | None = Query(None, ge=0.0, le=1.0),
+    unpriced_catalyst_only: bool = Query(False, description="Only return hexes flagged as unpriced infrastructure catalysts"),
+    max_price_sqft: float | None = Query(None, description="Maximum asking rate in ₹/sqft (observed price, or fair value if unpriced)"),
+    max_flood_risk: float | None = Query(None, ge=0.0, le=1.0, description="Maximum flood_risk_index (0-1)"),
     sort_by: str = Query("next_boom_v2_score", description="Sort column"),
-    descending: bool = Query(True),
-    limit: int = Query(50, ge=1, le=600),
+    descending: bool = Query(True, description="Sort descending when true, ascending when false"),
+    limit: int = Query(50, ge=1, le=600, description="Maximum number of hex rows to return"),
 ) -> dict:
+    """Filter, sort, and page the live hex grid by region, corridor, segment, tier, flood risk, and price."""
     df = filter_df_by_region(store.require_live(), region).copy()
     if corridor:
         df = df[df["corridor"].str.lower() == corridor.lower()]
@@ -483,11 +505,11 @@ def list_hexes(
     return {"count": int(len(df)), "items": _clean_json(df.to_dict(orient="records"))}
 
 
-@app.get("/api/v1/screener/boom")
+@app.get("/api/v1/screener/boom", tags=["screener"])
 def boom_screener(
     region: str | None = Query(None, description="Optional Maharashtra region_id filter"),
     segment: str = Query("LIQUID", description="LIQUID, FRONTIER, or ALL"),
-    corridor: str | None = Query(None),
+    corridor: str | None = Query(None, description="Filter by corridor key (e.g., thane, panvel)"),
     rank_by: str = Query(
         "investable_alpha",
         description="investable_alpha (price-aware upside) or structural_boom (price-blind re-rating)",
@@ -497,7 +519,7 @@ def boom_screener(
         True,
         description="Exclude hexes with negative net 3Y upside (proj_2029 < obs_price)",
     ),
-    limit: int = Query(15, ge=1, le=50),
+    limit: int = Query(15, ge=1, le=50, description="Maximum number of ranked opportunities to return"),
 ) -> dict:
     """Ranked 2026Q3 -> 2029Q3 Next-Boom micro-markets powered by mitigated Out-of-Hex Trees + E3 Fair Value."""
     df = filter_df_by_region(store.require_live(), region).copy()
@@ -544,13 +566,13 @@ def boom_screener(
     }
 
 
-@app.get("/api/v1/screener/top")
+@app.get("/api/v1/screener/top", tags=["screener"])
 def top_value_opportunities(
     region: str | None = Query(None, description="Optional Maharashtra region_id filter"),
-    limit: int = Query(15, ge=1, le=50),
-    corridor: str | None = Query(None),
-    exclude_high_flood: bool = Query(True),
-    include_frontier: bool = Query(False),
+    limit: int = Query(15, ge=1, le=50, description="Maximum number of value-gap opportunities to return"),
+    corridor: str | None = Query(None, description="Filter by corridor key (e.g., thane, panvel)"),
+    exclude_high_flood: bool = Query(True, description="Exclude HIGH_FLOOD hexes by default"),
+    include_frontier: bool = Query(False, description="Include FRONTIER hexes in addition to LIQUID hexes"),
 ) -> dict:
     """Ranked current Value-Gap opportunities powered by E3 (ST-GATv2 + CatBoost + CQR)."""
     df = filter_df_by_region(store.require_live(), region).copy()
@@ -577,9 +599,9 @@ def top_value_opportunities(
     }
 
 
-@app.get("/api/v1/hexes/geojson")
+@app.get("/api/v1/hexes/geojson", tags=["platform"])
 def get_hexes_geojson(
-    corridor: str | None = Query(None),
+    corridor: str | None = Query(None, description="Filter by corridor key (e.g., thane, panvel)"),
     region: str | None = Query(None, description="Optional Maharashtra region_id filter"),
 ) -> dict:
     """Return GeoJSON FeatureCollection of Maharashtra H3 hexes for deck.gl / MapLibre."""
@@ -602,8 +624,8 @@ def get_hexes_geojson(
     return {"type": "FeatureCollection", "features": features}
 
 
-@app.get("/api/v1/hex/{h3_id}")
-def get_hex_detail(h3_id: str) -> dict:
+@app.get("/api/v1/hex/{h3_id}", tags=["dossier"])
+def get_hex_detail(h3_id: str = ApiPath(..., description="H3 hex ID present in the live hex grid")) -> dict:
     """Full micro-market dossier: E3 Fair Value + CQR, 2029 forecast, SHAP explainability, GATv2 spillovers, 32Q history."""
     live = store.require_live()
     row_df = live[live["h3_id"] == h3_id]
@@ -631,9 +653,9 @@ def get_hex_detail(h3_id: str) -> dict:
     }
 
 
-@app.get("/api/v1/hex/{h3_id}/stress-test")
+@app.get("/api/v1/hex/{h3_id}/stress-test", tags=["dossier"])
 def stress_test_hex_delays(
-    h3_id: str,
+    h3_id: str = ApiPath(..., description="H3 hex ID present in the live hex grid"),
     delay_projects: str | None = Query(
         None,
         description="Comma-separated project_ids to delay past 2029 (e.g., METRO_L5_P1,PMR_RING_ROAD_WEST)",
@@ -724,8 +746,11 @@ def stress_test_hex_delays(
     })
 
 
-@app.post("/api/v1/hex/{h3_id}/deal-calculator")
-def deal_calculator(h3_id: str, req: DealCalculatorRequest) -> dict:
+@app.post("/api/v1/hex/{h3_id}/deal-calculator", tags=["dossier"])
+def deal_calculator(
+    h3_id: str = ApiPath(..., description="H3 hex ID present in the live hex grid"),
+    req: DealCalculatorRequest = ...,
+) -> dict:
     """Compute FY 2026-27 Maharashtra statutory closing costs, EMI vs rent, fair-value verdict, and 3Y IRR."""
     live = store.require_live()
     row_df = live[live["h3_id"] == h3_id]
@@ -891,7 +916,7 @@ def deal_calculator(h3_id: str, req: DealCalculatorRequest) -> dict:
     })
 
 
-@app.post("/api/v1/recommend")
+@app.post("/api/v1/recommend", tags=["matchmaker"])
 def recommend_micro_markets(req: RecommendRequest) -> dict:
     """Rank top matching Maharashtra micro-markets against budget, hub commute, flood, and RERA constraints."""
     df = filter_df_by_region(store.require_live(), req.region).copy()
@@ -1033,11 +1058,11 @@ def recommend_micro_markets(req: RecommendRequest) -> dict:
     })
 
 
-@app.get("/api/v1/search")
+@app.get("/api/v1/search", tags=["platform"])
 def search_hexes(
     q: str = Query(..., min_length=2, description="Search by locality name, corridor, or H3 hex ID"),
     region: str | None = Query(None, description="Optional Maharashtra region_id filter"),
-    limit: int = Query(10, ge=1, le=25),
+    limit: int = Query(10, ge=1, le=25, description="Maximum number of matching hexes to return"),
 ) -> dict:
     """Instant locality, corridor, and H3 ID search for map fly-to and autocomplete."""
     df = filter_df_by_region(store.require_live(), region).copy()
@@ -1077,7 +1102,7 @@ def search_hexes(
     }
 
 
-@app.get("/api/v1/compare")
+@app.get("/api/v1/compare", tags=["compare"])
 def compare_hexes(
     h3_ids: str = Query(..., description="Comma-separated list of 2 to 5 H3 hex IDs to compare side-by-side"),
 ) -> dict:
@@ -1131,7 +1156,7 @@ def compare_hexes(
     }
 
 
-@app.get("/api/v1/monitoring/status")
+@app.get("/api/v1/monitoring/status", tags=["ops"])
 def get_monitoring_status() -> dict:
     """Return active model release metadata, live artifact freshness, and drift audit log."""
     active_release = None
@@ -1170,8 +1195,13 @@ def get_monitoring_status() -> dict:
     })
 
 
-@app.post("/api/v1/admin/reload")
-def admin_reload_artifacts(x_admin_token: str | None = Header(default=None)) -> dict:
+@app.post("/api/v1/admin/reload", tags=["ops"])
+def admin_reload_artifacts(
+    x_admin_token: str | None = Header(
+        default=None,
+        description="Admin token; must match the URBANALPHA_ADMIN_TOKEN environment variable",
+    ),
+) -> dict:
     """Zero-downtime in-memory artifact reload triggered after gated continuous retraining."""
     expected = os.getenv("URBANALPHA_ADMIN_TOKEN", "").strip()
     if not expected:
